@@ -9,7 +9,7 @@ Work in progress: this is the repo foundation. See [CLAUDE.md](CLAUDE.md) for th
 
 ## Architecture
 
-![GasDesk architecture: public data sources flow through Dagster ingestion into ArcticDB and pgvector, an MCP server exposes typed tools to a Claude agent tested by an eval suite, and the agent serves a chat page, CLI and morning note](docs/architecture.png)
+![GasDesk architecture: public data sources flow through Dagster ingestion into ArcticDB and pgvector, an MCP server exposes typed tools to a Gemini agent tested by an eval suite, and the agent serves a chat page, CLI and morning note](docs/architecture.png)
 
 ## Quick start
 
@@ -30,7 +30,7 @@ src/gasdesk/
   ingest/      one module per data source, Pydantic models, quality checks
   store/       ArcticDB time series, pgvector for report text
   mcp_server/  typed MCP tools, each returning {data, source}
-  agent/       Claude agent loop, morning-note generator
+  agent/       Gemini agent loop, morning-note generator
   evals/       golden questions and scorers
   models/      storage-injection model and backtests
   config.py    settings from GASDESK_* env vars

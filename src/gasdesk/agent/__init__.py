@@ -1,1 +1,1 @@
-"""Claude agent loop and morning-note generator."""
+"""Gemini agent loop and morning-note generator."""

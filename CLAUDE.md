@@ -7,7 +7,7 @@ Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `
 - `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices), Pydantic models, quality checks
 - `store/`: ArcticDB time series, pgvector for report text
 - `mcp_server/`: typed tools; every tool returns `{data, source}`
-- `agent/`: Claude agent loop, morning-note generator
+- `agent/`: Gemini agent loop (Google Gemini API, free tier), morning-note generator
 - `evals/`: golden questions + scorers (numeric accuracy, citation correctness, refusal on missing data)
 - `models/`: storage-injection model (HDD + LNG sendout), backtests
 

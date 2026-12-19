@@ -26,3 +26,14 @@ def test_settings_read_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.gie_api_key is not None
     assert settings.gie_api_key.get_secret_value() == "secret"
     assert "secret" not in repr(settings)
+
+
+def test_settings_read_api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = ["gie", "eia", "fred", "entsoe", "gemini"]
+    for key in keys:
+        monkeypatch.setenv(f"GASDESK_{key.upper()}_API_KEY", f"{key}-secret")
+    settings = Settings(_env_file=None)
+    for key in keys:
+        value = getattr(settings, f"{key}_api_key")
+        assert value is not None
+        assert value.get_secret_value() == f"{key}-secret"

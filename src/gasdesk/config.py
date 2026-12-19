@@ -16,5 +16,9 @@ class Settings(BaseSettings):
         description="Postgres (with pgvector) connection string.",
     )
     gie_api_key: SecretStr | None = Field(default=None, description="GIE AGSI+/ALSI API key.")
+    eia_api_key: SecretStr | None = Field(default=None, description="US EIA open data API key.")
+    fred_api_key: SecretStr | None = Field(default=None, description="St. Louis Fed FRED API key.")
     entsoe_api_key: SecretStr | None = Field(default=None, description="ENTSO-E API token.")
-    anthropic_api_key: SecretStr | None = Field(default=None, description="Claude API key.")
+    gemini_api_key: SecretStr | None = Field(
+        default=None, description="Google Gemini API key (from Google AI Studio)."
+    )
