@@ -1,0 +1,18 @@
+{
+  "last_page": 2,
+  "total": 1,
+  "dataset": "DE",
+  "gas_day": "2026-12-16",
+  "data": [
+    {
+      "name": "Germany", "code": "DE", "url": "DE",
+      "updatedAt": "2026-12-15 18:03:02",
+      "gasDayStart": "2026-12-14",
+      "gasInStorage": "179.0870", "consumption": "844.1080", "consumptionFull": "21.22",
+      "injection": "-", "withdrawal": "1201.00", "netWithdrawal": "1201.00",
+      "workingGasVolume": "251.3870", "injectionCapacity": "6134.50",
+      "withdrawalCapacity": "10528.70", "status": "E", "trend": "-0.48", "full": "71.24",
+      "info": []
+    }
+  ]
+}
