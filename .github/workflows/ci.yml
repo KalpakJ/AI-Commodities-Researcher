@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, type-check, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check
+
+      - name: Ruff format
+        run: uv run ruff format --check
+
+      - name: Mypy
+        run: uv run mypy .
+
+      - name: Pytest
+        run: uv run pytest -m "not integration"
+
+  compose:
+    name: Docker Compose (Postgres + pgvector)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Postgres
+        run: docker compose up -d --wait
+
+      - name: Check pgvector extension is installed
+        run: |
+          docker compose exec -T postgres \
+            psql -U gasdesk -d gasdesk -tAc "SELECT extversion FROM pg_extension WHERE extname = 'vector'" \
+            | grep -E '^[0-9]+\.[0-9]+'
+
+      - name: Stop Postgres
+        if: always()
+        run: docker compose down -v
