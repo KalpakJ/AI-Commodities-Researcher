@@ -45,6 +45,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --locked
+
       - name: Start Postgres
         run: docker compose up -d --wait
 
@@ -53,6 +61,12 @@ jobs:
           docker compose exec -T postgres \
             psql -U gasdesk -d gasdesk -tAc "SELECT extversion FROM pg_extension WHERE extname = 'vector'" \
             | grep -E '^[0-9]+\.[0-9]+'
+
+      - name: Apply schema
+        run: uv run gasdesk db init
+
+      - name: Integration tests (Postgres store)
+        run: uv run pytest -m integration
 
       - name: Stop Postgres
         if: always()

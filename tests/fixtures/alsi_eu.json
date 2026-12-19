@@ -1,0 +1,30 @@
+{
+  "last_page": 1,
+  "total": 2,
+  "dataset": "EU",
+  "gas_day": "2026-12-16",
+  "data": [
+    {
+      "name": "EU", "code": "eu", "url": "eu",
+      "updatedAt": "2026-12-17 18:10:00",
+      "gasDayStart": "2026-12-16",
+      "inventory": {"lng": "4812.30", "gwh": "31750.4"},
+      "sendOut": "2155.8",
+      "dtmi": {"lng": "9120.00", "gwh": "60192.0"},
+      "dtrs": "6650.0",
+      "contractedCapacity": "5980.0", "availableCapacity": "670.0",
+      "status": "C", "info": []
+    },
+    {
+      "name": "EU", "code": "eu", "url": "eu",
+      "updatedAt": "2026-12-16 18:10:00",
+      "gasDayStart": "2026-12-15",
+      "inventory": {"lng": "4950.10", "gwh": "32659.6"},
+      "sendOut": "2071.2",
+      "dtmi": {"lng": "9120.00", "gwh": "60192.0"},
+      "dtrs": "6650.0",
+      "contractedCapacity": "5980.0", "availableCapacity": "670.0",
+      "status": "C", "info": []
+    }
+  ]
+}

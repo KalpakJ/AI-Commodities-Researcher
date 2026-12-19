@@ -1,0 +1,28 @@
+{
+  "last_page": 2,
+  "total": 2,
+  "dataset": "DE",
+  "gas_day": "2026-12-16",
+  "data": [
+    {
+      "name": "Germany", "code": "DE", "url": "DE",
+      "updatedAt": "2026-12-17 18:02:11",
+      "gasDayStart": "2026-12-16",
+      "gasInStorage": "176.4321", "consumption": "844.1080", "consumptionFull": "20.90",
+      "injection": "12.40", "withdrawal": "1385.20", "netWithdrawal": "1372.80",
+      "workingGasVolume": "251.3870", "injectionCapacity": "6134.50",
+      "withdrawalCapacity": "10528.70", "status": "C", "trend": "-0.55", "full": "70.18",
+      "info": []
+    },
+    {
+      "name": "Germany", "code": "DE", "url": "DE",
+      "updatedAt": "2026-12-16 18:01:47",
+      "gasDayStart": "2026-12-15",
+      "gasInStorage": "177.8050", "consumption": "844.1080", "consumptionFull": "21.06",
+      "injection": "8.10", "withdrawal": "1290.60", "netWithdrawal": "1282.50",
+      "workingGasVolume": "251.3870", "injectionCapacity": "6134.50",
+      "withdrawalCapacity": "10528.70", "status": "C", "trend": "-0.51", "full": "70.73",
+      "info": []
+    }
+  ]
+}

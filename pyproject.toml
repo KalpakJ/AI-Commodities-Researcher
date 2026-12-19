@@ -5,9 +5,15 @@ description = "AI research agent for European natural gas that cites every numbe
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "tzdata>=2026.6",
 ]
+
+[project.scripts]
+gasdesk = "gasdesk.cli:main"
 
 [dependency-groups]
 dev = [

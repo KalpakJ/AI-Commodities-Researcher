@@ -1,0 +1,12 @@
+# Test fixtures
+
+Hand-written API responses that follow the documented response shapes. They are not recordings:
+the build sandbox could not reach the GIE or Open-Meteo hosts. Values are realistic but made up.
+
+- `agsi_de_page1.json`, `agsi_de_page2.json`: GIE AGSI+ country aggregate, two pages
+  (shape from GIE API documentation v013, section 2.3.1; numbers arrive as strings, `-` = missing)
+- `alsi_eu.json`: GIE ALSI EU aggregate (section 2.4.1; `inventory` and `dtmi` are nested)
+- `openmeteo_archive_nl.json`: Open-Meteo archive, multi-location request (one object per city)
+
+To swap in real recordings, save the raw JSON of a real response over these files and update
+the expected values in the tests.

@@ -23,6 +23,35 @@ docker compose up -d --wait  # Postgres 17 with pgvector
 uv run ruff check && uv run mypy . && uv run pytest
 ```
 
+## Load the data
+
+Storage (GIE AGSI+) and LNG (GIE ALSI) need `GASDESK_GIE_API_KEY` in `.env` (one free key from
+[agsi.gie.eu](https://agsi.gie.eu/account) covers both). Weather (Open-Meteo) needs no key.
+
+```bash
+uv run gasdesk db init                                   # create tables (safe to re-run)
+
+uv run gasdesk ingest storage --start 2020-01-01         # EU, DE, NL, FR, IT, AT, GB
+uv run gasdesk ingest lng     --start 2020-01-01         # EU, DE, NL, FR, IT, BE, ES, GB
+uv run gasdesk ingest weather --start 2020-01-01         # DE, NL, FR, IT, GB: observed + HDD
+uv run gasdesk ingest weather --kind forecast            # last 92 days + 16-day forecast
+```
+
+`--end` defaults to today, `--countries EU,DE` picks series, and `--dry-run` fetches and runs the
+quality checks without writing. Re-running a range overwrites it, so GIE revisions are picked up.
+A batch that fails a quality check (negative flows, storage above capacity, duplicate days,
+impossible temperatures) is not written; gaps and stale data are logged as warnings.
+
+| Table | Key | Source | Main columns |
+| --- | --- | --- | --- |
+| `storage_daily` | country, gas day | GIE AGSI+ | `gas_in_storage_twh`, `full_pct`, `injection_twh`, `withdrawal_twh` |
+| `lng_daily` | country, gas day | GIE ALSI | `send_out_twh`, `inventory_twh`, `dtrs_twh_per_day` |
+| `weather_daily` | country, day, kind | Open-Meteo | `temperature_mean_c`, `hdd_degree_days` |
+
+Every row carries `source` and `source_url` for citations. HDD use the Eurostat definition
+(18 - T when the daily mean T is at or below 15 C), population-weighted over each country's big
+cities.
+
 ## Layout
 
 ```

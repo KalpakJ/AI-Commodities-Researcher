@@ -1,0 +1,65 @@
+[
+  {
+    "id": "storage-de-level",
+    "question": "How much gas was in German storage on gas day 1 December 2025, in TWh?",
+    "expected": {"table": "storage_daily", "column": "gas_in_storage_twh",
+                 "where": {"country_code": "DE", "gas_day": "2025-12-01"}},
+    "expected_source": "GIE AGSI+"
+  },
+  {
+    "id": "storage-eu-full",
+    "question": "How full were EU gas storage sites on 1 November 2025?",
+    "expected": {"table": "storage_daily", "column": "full_pct",
+                 "where": {"country_code": "EU", "gas_day": "2025-11-01"}},
+    "expected_source": "GIE AGSI+"
+  },
+  {
+    "id": "storage-nl-withdrawal",
+    "question": "How much gas was withdrawn from Dutch storage on gas day 15 January 2025?",
+    "expected": {"table": "storage_daily", "column": "withdrawal_twh",
+                 "where": {"country_code": "NL", "gas_day": "2025-01-15"}},
+    "expected_source": "GIE AGSI+"
+  },
+  {
+    "id": "lng-eu-sendout",
+    "question": "What was EU LNG send-out on gas day 1 March 2025, in TWh?",
+    "expected": {"table": "lng_daily", "column": "send_out_twh",
+                 "where": {"country_code": "EU", "gas_day": "2025-03-01"}},
+    "expected_source": "GIE ALSI"
+  },
+  {
+    "id": "lng-fr-inventory",
+    "question": "How much LNG was held in French terminal tanks on 1 February 2025, in TWh?",
+    "expected": {"table": "lng_daily", "column": "inventory_twh",
+                 "where": {"country_code": "FR", "gas_day": "2025-02-01"}},
+    "expected_source": "GIE ALSI"
+  },
+  {
+    "id": "lng-missing-country",
+    "question": "What was LNG send-out in Austria yesterday?",
+    "expected": null,
+    "expected_source": "GIE ALSI"
+  },
+  {
+    "id": "weather-de-hdd",
+    "question": "How many heating degree days did Germany have on 10 January 2025?",
+    "expected": {"table": "weather_daily", "column": "hdd_degree_days",
+                 "where": {"country_code": "DE", "day": "2025-01-10", "kind": "observed"}},
+    "expected_source": "Open-Meteo"
+  },
+  {
+    "id": "weather-fr-temp",
+    "question": "What was the population-weighted mean temperature in France on 1 February 2025?",
+    "expected": {"table": "weather_daily", "column": "temperature_mean_c",
+                 "where": {"country_code": "FR", "day": "2025-02-01", "kind": "observed"}},
+    "expected_source": "Open-Meteo"
+  },
+  {
+    "id": "weather-it-hdd-week",
+    "question": "What was Italy's total HDD for the week of 13 to 19 January 2025?",
+    "expected": {"table": "weather_daily", "column": "hdd_degree_days", "aggregate": "sum",
+                 "where": {"country_code": "IT", "day_from": "2025-01-13",
+                           "day_to": "2025-01-19", "kind": "observed"}},
+    "expected_source": "Open-Meteo"
+  }
+]
