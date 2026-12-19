@@ -7,6 +7,10 @@ the answers.
 
 Work in progress: this is the repo foundation. See [CLAUDE.md](CLAUDE.md) for the layout and rules.
 
+## Architecture
+
+![GasDesk architecture: public data sources flow through Dagster ingestion into ArcticDB and pgvector, an MCP server exposes typed tools to a Claude agent tested by an eval suite, and the agent serves a chat page, CLI and morning note](docs/architecture.png)
+
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/) and Docker.
