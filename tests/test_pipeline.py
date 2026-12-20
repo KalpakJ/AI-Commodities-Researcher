@@ -13,6 +13,7 @@ from gasdesk.ingest import prices
 from gasdesk.ingest.quality import QualityError, QualityIssue
 from gasdesk.pipeline import definitions as d
 from gasdesk.pipeline import tasks
+from gasdesk.store.arctic import SchemaError
 
 TODAY = date(2026, 12, 20)
 
@@ -71,9 +72,10 @@ def test_ingest_asset_logs_rows_and_window(monkeypatch: pytest.MonkeyPatch) -> N
     [
         QualityError([QualityIssue("range:full_pct", "error", "DE 2026-12-19=250")]),
         tasks.MissingConfig("GASDESK_GIE_API_KEY is not set"),
+        SchemaError("index must be tz-aware UTC, got tz=None"),
     ],
 )
-def test_quality_errors_and_missing_keys_are_not_retried(
+def test_quality_schema_and_config_errors_are_not_retried(
     monkeypatch: pytest.MonkeyPatch, exc: Exception
 ) -> None:
     calls: list[str] = []
@@ -118,11 +120,10 @@ def test_gie_step_needs_a_key() -> None:
 
 
 def test_prices_step_skips_series_without_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, Any] = {}
+    calls: list[tuple[list[prices.Series], date, date]] = []
 
     def fake_ingest(series: Sequence[prices.Series], start: date, end: date, **kw: Any) -> int:
-        seen["series"] = list(series)
-        seen["window"] = (start, end)
+        calls.append((list(series), start, end))
         return 10
 
     class FakeStore:
@@ -134,13 +135,18 @@ def test_prices_step_skips_series_without_keys(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(cli, "ingest_prices", fake_ingest)
     monkeypatch.setattr(tasks, "TimeSeriesStore", FakeStore)
     result = tasks.run_prices(no_keys(), TODAY)
-    assert seen["series"] == ["ttf"]
-    assert seen["window"] == (date(2026, 12, 6), TODAY)
+    assert calls == [(["ttf"], date(2026, 12, 6), TODAY)]
     assert result.rows == 10
     assert any("henry_hub" in n for n in result.notes)
 
     with_keys = no_keys().model_copy(
         update={"eia_api_key": SecretStr("e"), "fred_api_key": SecretStr("f")}
     )
-    tasks.run_prices(with_keys, TODAY)
-    assert seen["series"] == list(prices.ALL_SERIES)
+    calls.clear()
+    result = tasks.run_prices(with_keys, TODAY)
+    # Daily series over the short window; the IMF monthly price over ~4 months, since it lags.
+    assert calls == [
+        (["fx", "ttf", "henry_hub"], date(2026, 12, 6), TODAY),
+        (["imf"], date(2026, 8, 22), TODAY),
+    ]
+    assert result.rows == 20

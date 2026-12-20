@@ -75,7 +75,8 @@ def usd_mmbtu_to_eur_mwh(price_usd_per_mmbtu: float, usd_per_eur: float) -> floa
 
 
 def _frame(days: Sequence[date], columns: dict[str, Any]) -> pd.DataFrame:
-    index = pd.DatetimeIndex([utc_day(d) for d in days], name=INDEX_NAME)
+    # tz="UTC" keeps an empty index tz-aware too (no rows in the window is a valid batch).
+    index = pd.DatetimeIndex([utc_day(d) for d in days], tz="UTC", name=INDEX_NAME)
     df = pd.DataFrame(columns, index=index)
     return df.sort_index()
 
