@@ -3,15 +3,11 @@
 Each test works in a throwaway schema, so it never touches real tables.
 """
 
-import os
-import uuid
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 
 import psycopg
 import pytest
 
-from gasdesk.config import Settings
 from gasdesk.ingest import entsog, gie, openmeteo
 from gasdesk.store import postgres
 from tests.conftest import load_fixture
@@ -20,22 +16,6 @@ pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 18, 20, tzinfo=UTC)
 START, END = date(2026, 12, 14), date(2026, 12, 16)
-
-
-@pytest.fixture
-def conn() -> Iterator[psycopg.Connection[tuple[object, ...]]]:
-    url = os.environ.get("GASDESK_TEST_DATABASE_URL") or Settings().database_url
-    schema = f"test_{uuid.uuid4().hex[:12]}"
-    with postgres.connect(url) as c:
-        c.execute(f"CREATE SCHEMA {schema}".encode())
-        c.execute(f"SET search_path TO {schema}".encode())
-        try:
-            postgres.apply_schema(c)
-            yield c
-        finally:
-            c.rollback()
-            c.execute(f"DROP SCHEMA {schema} CASCADE".encode())
-            c.commit()
 
 
 def storage_rows() -> list[gie.StorageDay]:

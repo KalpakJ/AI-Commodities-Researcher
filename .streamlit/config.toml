@@ -1,0 +1,3 @@
+[browser]
+# No usage statistics sent to Streamlit.
+gatherUsageStats = false
