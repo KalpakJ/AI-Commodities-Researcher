@@ -285,6 +285,9 @@ _BOILERPLATE: Final = (
     "related news",
     "related content",
     "related publications",
+    "note to editors",
+    "notes to editors",
+    "who is gie",
     "for media enquiries",
     "media contact",
     "press contact",
@@ -300,9 +303,10 @@ _BOILERPLATE: Final = (
 
 def drop_boilerplate_tail(body: Sequence[str]) -> list[str]:
     """Cut a press release at its closing boilerplate ('For media enquiries', 'About ENTSO-E',
-    'Share this article'), if that starts in the second half of the page."""
+    'Share this article'), if that starts after the first third of the page."""
     for i, paragraph in enumerate(body):
-        if i >= len(body) / 2 and paragraph.lower().startswith(_BOILERPLATE):
+        start = re.sub(r"^[^A-Za-z]+", "", paragraph).lower()  # '↓ Related News'
+        if i > 0 and i >= len(body) / 3 and start.startswith(_BOILERPLATE):
             return list(body[:i])
     return list(body)
 
@@ -316,17 +320,24 @@ _JUNK_PARAGRAPH = re.compile(
 )
 
 
+_SHORTCODE = re.compile(r"\[[a-z][a-z0-9_-]*(?:\s+[a-z_]+=[^\]]*)*\]")  # WordPress, unrendered
+
+
 def page_paragraphs(text: str) -> list[str]:
     """Paragraphs of a parsed page without its menus and widgets: a paragraph made only of link
     text (a menu item, 'Read More', a related-news title) or a known widget line ('Share on:',
-    the cookie notice, 'Last updated on ...') is dropped."""
-    out = []
+    the cookie notice, 'Last updated on ...') is dropped, as are unrendered WordPress
+    shortcodes and a paragraph that repeats the one before it."""
+    out: list[str] = []
     for raw in re.split(r"\n\s*\n", text):
         if not re.search(r"[A-Za-z0-9]{2,}", _LINK_TEXT.sub("", raw)):
             continue
-        paragraph = _clean(raw.replace(_LINK_START, "").replace(_LINK_END, ""))
-        if paragraph and not _JUNK_PARAGRAPH.fullmatch(paragraph):
-            out.append(paragraph)
+        paragraph = _clean(_SHORTCODE.sub(" ", raw.replace(_LINK_START, "").replace(_LINK_END, "")))
+        if not paragraph or _JUNK_PARAGRAPH.fullmatch(paragraph):
+            continue
+        if out and out[-1] == paragraph:  # a headline repeated as an image caption
+            continue
+        out.append(paragraph)
     return out
 
 

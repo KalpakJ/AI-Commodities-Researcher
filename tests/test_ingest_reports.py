@@ -201,6 +201,8 @@ def test_html_date_printed_under_the_headline_is_found() -> None:
 def test_press_release_boilerplate_tail_is_cut() -> None:
     body = [PROSE, PROSE, PROSE, "For media enquiries contact press", "About ENTSO-E ..."]
     assert reports.drop_boilerplate_tail(body) == [PROSE] * 3
+    gie = [PROSE, PROSE, "Note to editors", "Who is GIE?", "Downloads"]
+    assert reports.drop_boilerplate_tail(gie) == [PROSE] * 2
     assert reports.drop_boilerplate_tail(["Share this", PROSE]) == ["Share this", PROSE]
 
 
@@ -389,11 +391,13 @@ def test_cli_url_needs_a_publisher() -> None:
 
 
 ACER_STYLE_HTML = f"""<html><head><title>ACER</title></head><body><main>
+<div>[custom-twitter-feeds feed=6]</div>
 <div>23.4.2026</div><h1>Middle East impact on EU gas storage</h1>
+<figcaption>Middle East impact on EU gas storage</figcaption>
 <div>Last updated on 15.12.2026</div><div>Share on:</div>
 <p>To access social media, you must accept cookies.</p><div>Image</div>
-<p>{PROSE}</p><p>{PROSE}</p><p>{PROSE}</p>
-<h2>Related News</h2>
+<p>{PROSE} One.</p><p>{PROSE} Two.</p><p>{PROSE} Three.</p>
+<h2>\u2193 Related News</h2>
 <div><a href="/n1">ACER opinion on the Slovenian tariff methodology</a></div>
 <div>13 November 2026</div><div><a href="/n1">Read More</a></div>
 </main></body></html>"""
@@ -412,7 +416,16 @@ def test_news_page_widgets_and_related_news_are_dropped() -> None:
     page = reports.extract_html(ACER_STYLE_HTML.encode())
     assert page.published_on == date(2026, 4, 23)
     assert page.text.split("\n\n")[:2] == ["23.4.2026", "Middle East impact on EU gas storage"]
-    for junk in ("Last updated", "Share on", "cookies", "Image", "Related", "Slovenian", "Read"):
+    for junk in (
+        "Last updated",
+        "Share on",
+        "cookies",
+        "Image",
+        "Related",
+        "Slovenian",
+        "Read",
+        "twitter",
+    ):
         assert junk not in page.text
     assert page.text.count(PROSE) == 3
 
