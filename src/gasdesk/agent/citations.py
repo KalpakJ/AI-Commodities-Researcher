@@ -5,8 +5,12 @@ The model sees the ids next to the data and must put them after each number, e.g
 "EU storage was 71.2% full on 18 Dec [S1]". `check` then reads the answer sentence by sentence:
 
 - a sentence with a number must cite at least one known source id;
-- each number must appear, after rounding, in the data behind the sources it cites, or be the
-  change between two values of one field (first to last, or day to day).
+- each number must appear, after rounding, in the data behind the sources it cites, or be a
+  figure worked out from one field of that data: its total or average over the rows, or the
+  change (absolute or %) from one row to the next or from any row to the latest one. Across the
+  sources a sentence cites, the change (absolute or %) between matching totals, averages, first
+  or latest values of the same field also counts, so "send-out is 4.0% below last winter
+  (328.5 vs 342.2 TWh) [S1, S2]" passes when S1 and S2 are the two seasons.
 
 Dates, years and spans such as "5-year" or "30 days" are not treated as figures. The check guards
 against invented or uncited numbers; it does not prove an answer right (the eval suite does that).
@@ -17,7 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from itertools import pairwise
+from itertools import pairwise, permutations
 from typing import Any, Final
 
 MONTHS: Final = (
@@ -55,23 +59,49 @@ class Source:
         return f"{self.dataset}, {span}"
 
 
+SUMMARY_KINDS: Final = ("sum", "mean", "first", "last")
+Summary = tuple[str, str]  # (field, kind), e.g. ("send_out_twh", "sum")
+
+
 @dataclass
 class Registry:
-    """Sources seen in tool results, by id, with the numbers behind each one."""
+    """Sources seen in tool results, by id, with the numbers behind each one, and each field's
+    total, average, first and latest value (for comparisons across sources)."""
 
     sources: dict[str, Source] = field(default_factory=dict)
     numbers: dict[str, set[float]] = field(default_factory=dict)
+    summaries: dict[str, dict[Summary, set[float]]] = field(default_factory=dict)
 
     def add_result(self, result: Mapping[str, Any]) -> dict[str, Any]:
         """Register a tool result's sources and numbers. Returns the result with an `id` on
         each source, ready to send to the model."""
-        values = grounding_values(result.get("data", []))
+        rows = result.get("data", [])
+        values = grounding_values(rows)
+        summary = summaries(rows)
         cited = []
         for citation in result.get("source", []):
             source_id = self._id_for(citation)
             self.numbers.setdefault(source_id, set()).update(values)
+            kept = self.summaries.setdefault(source_id, {})
+            for key, value in summary.items():
+                kept.setdefault(key, set()).add(value)
             cited.append({"id": source_id, **citation})
         return {**result, "source": cited}
+
+    def values_for(self, ids: Iterable[str]) -> set[float]:
+        """Numbers a sentence citing these sources may quote: each source's own values, plus
+        the change and % change between matching summaries of one field across them."""
+        ids = list(ids)
+        values: set[float] = set().union(*(self.numbers.get(i, set()) for i in ids))
+        pooled: dict[Summary, list[float]] = {}
+        for source_id in ids:
+            for key, found in self.summaries.get(source_id, {}).items():
+                pooled.setdefault(key, []).extend(found)
+        for pool in pooled.values():
+            for a, b in permutations(pool, 2):
+                values.add(b - a)
+                values.update(pct_change(a, b))
+        return values
 
     def _id_for(self, citation: Mapping[str, Any]) -> str:
         key = (
@@ -88,21 +118,43 @@ class Registry:
         return source_id
 
 
-def grounding_values(rows: Iterable[Mapping[str, Any]]) -> set[float]:
-    """Every number in the rows, plus each field's change from first to last row and from one
-    row to the next (so "down 3.1 TWh on the day" can be checked)."""
+def _columns(rows: Iterable[Mapping[str, Any]]) -> dict[str, list[float]]:
     columns: dict[str, list[float]] = {}
     for row in rows:
         for name, value in row.items():
             if isinstance(value, int | float) and not isinstance(value, bool):
                 columns.setdefault(name, []).append(float(value))
+    return columns
+
+
+def pct_change(a: float, b: float) -> list[float]:
+    """The % change from a to b, if a is not zero."""
+    return [] if a == 0 else [(b - a) / abs(a) * 100]
+
+
+def grounding_values(rows: Iterable[Mapping[str, Any]]) -> set[float]:
+    """Every number in the rows, plus for each field: its total and average, and its change
+    (absolute and %) from one row to the next and from every row to the last one. So "down 3.1
+    TWh on the day", "328.5 TWh so far this winter" and "down 4.0% on last Friday's 74.67" can
+    all be checked."""
     values: set[float] = set()
-    for column in columns.values():
+    for column in _columns(rows).values():
         values.update(column)
-        if len(column) > 1:
-            values.add(column[-1] - column[0])
-            values.update(b - a for a, b in pairwise(column))
+        values.update((sum(column), sum(column) / len(column)))
+        last = column[-1]
+        for a, b in [*pairwise(column), *((v, last) for v in column[:-1])]:
+            values.add(b - a)
+            values.update(pct_change(a, b))
     return values
+
+
+def summaries(rows: Iterable[Mapping[str, Any]]) -> dict[Summary, float]:
+    """Each field's total, average, first and last value over the rows."""
+    out: dict[Summary, float] = {}
+    for name, column in _columns(rows).items():
+        found = (sum(column), sum(column) / len(column), column[0], column[-1])
+        out.update({(name, kind): v for kind, v in zip(SUMMARY_KINDS, found, strict=True)})
+    return out
 
 
 def figures(sentence: str) -> list[str]:
@@ -154,7 +206,7 @@ def check(answer: str, registry: Registry) -> list[str]:
             if not unknown:
                 issues.append(f"number(s) {', '.join(nums)} without a source: {sentence!r}")
             continue
-        values = set().union(*(registry.numbers.get(i, set()) for i in known))
+        values = registry.values_for(known)
         ungrounded = [n for n in nums if not matches(n, values)]
         if ungrounded:
             issues.append(

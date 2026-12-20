@@ -175,6 +175,82 @@ def test_cli_ask_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli.main(["ask", "anything"]) == 2
 
 
+TOOL_NAMES = {
+    "get_storage",
+    "get_storage_vs_five_year",
+    "get_lng",
+    "get_weather",
+    "get_flows",
+    "get_prices",
+}
+
+
+def test_plan_is_limited_to_declared_tools(backends: server.Backends) -> None:
+    model = ScriptedModel(PLAN, TTF_CALL, CITED)
+    ask(model, backends)
+
+    contents, config = model.requests[0]
+    schema = config.response_json_schema
+    assert isinstance(schema, dict)
+    assert set(schema["$defs"]["PlanStep"]["properties"]["tool"]["enum"]) == TOOL_NAMES
+    prompt = contents[0].parts[0].text if contents[0].parts else ""
+    assert prompt is not None
+    for name in TOOL_NAMES:
+        assert f"- {name}: " in prompt
+    assert "get_pipeline_flows" not in prompt
+
+
+def test_plan_drops_tools_that_do_not_exist(backends: server.Backends) -> None:
+    plan = json.dumps(
+        {
+            "approach": "latest close vs last Friday's",
+            "steps": [
+                {"tool": "get_pipeline_flows", "purpose": "Norwegian flows"},
+                {"tool": "get_prices", "purpose": "TTF from 2026-12-08"},
+            ],
+        }
+    )
+    steps: list[str] = []
+    model = ScriptedModel(plan, TTF_CALL, CITED)
+    answer = anyio.run(toolbox.ask, "Why did TTF move?", model, backends, steps.append)
+
+    assert [s.tool for s in answer.plan.steps] == ["get_prices"]
+    assert answer.plan.approach == "latest close vs last Friday's"
+    assert "Plan named unknown tool(s) get_pipeline_flows; dropped" in steps
+    assert any(s.startswith("Plan: get_prices") and "Approach: latest close" in s for s in steps)
+
+
+def test_system_prompt_teaches_the_comparisons() -> None:
+    prompt = " ".join(loop.system_prompt(TODAY).split())
+    assert "previous week's last close" in prompt
+    assert "cumulative totals over matching windows" in prompt
+    assert "DE, FR, IT, NL and GB" in prompt
+    assert "never present one country's weather as Europe's" in prompt
+
+
+def test_week_on_week_answer_passes_the_check(backends: server.Backends) -> None:
+    week = {"get_prices": {"series": "ttf", "start": "2026-12-08", "end": "2026-12-17"}}
+    text = (
+        "TTF closed at 29.8 EUR/MWh on 17 Dec 2026, down 1.0% from 30.1 on 15 Dec, "
+        "the first close in the window [S1]."
+    )
+    answer = ask(ScriptedModel(PLAN, week, text), backends)
+
+    assert not answer.refused, answer.issues
+    assert answer.text == text
+
+
+def test_season_comparison_across_two_calls_passes_the_check(backends: server.Backends) -> None:
+    calls = {"get_prices": {"series": "ttf", "start": "2026-12-15", "end": "2026-12-15"}}
+    later = {"get_prices": {"series": "ttf", "start": "2026-12-16", "end": "2026-12-17"}}
+    # S1 averages 30.1, S2 averages 30.5: S2 is 1.3% above S1.
+    text = "The average close was 30.5 EUR/MWh against 30.1, 1.3% higher [S1, S2]."
+    answer = ask(ScriptedModel(PLAN, calls, later, text), backends)
+
+    assert not answer.refused, answer.issues
+    assert [s.id for s in answer.sources] == ["S1", "S2"]
+
+
 class FailingModel:
     """Fails like Gemini does when the free-tier quota is used up."""
 

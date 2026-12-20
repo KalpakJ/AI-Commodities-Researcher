@@ -73,3 +73,80 @@ def test_bad_citations_are_reported(registry: Registry, answer: str, problem: st
 
 def test_answer_without_numbers_needs_no_source() -> None:
     assert citations.check("EU storage data is not available.", Registry()) == []
+
+
+def lng(first: str, last: str, send_out: list[float]) -> dict[str, object]:
+    return {
+        "data": [{"gas_day": f"day {i}", "send_out_twh": v} for i, v in enumerate(send_out)],
+        "source": [
+            {
+                "dataset": "GIE ALSI",
+                "first_date": first,
+                "last_date": last,
+                "url": f"https://alsi.gie.eu/api?country=EU&from={first}&to={last}",
+            }
+        ],
+    }
+
+
+@pytest.fixture
+def two_winters() -> Registry:
+    r = Registry()
+    r.add_result(lng("2026-10-01", "2026-10-03", [4.0, 5.0, 6.0]))  # S1: total 15, mean 5
+    r.add_result(lng("2025-10-01", "2025-10-03", [5.0, 5.5, 5.5]))  # S2: total 16, mean 5.33
+    return r
+
+
+def test_season_totals_averages_and_their_change_pass(two_winters: Registry) -> None:
+    answer = (
+        "Send-out so far this winter is 15.0 TWh against 16.0 TWh last winter, 6.3% lower "
+        "and down 1 TWh [S1, S2]. The daily average is 5.0 TWh/d vs 5.33 TWh/d [S1, S2]."
+    )
+    assert citations.check(answer, two_winters) == []
+
+
+def test_cross_season_change_needs_both_sources_cited(two_winters: Registry) -> None:
+    issues = citations.check("Send-out is 6.3% below last winter [S1].", two_winters)
+    assert len(issues) == 1
+    assert "6.3 not found" in issues[0]
+
+
+def test_cross_source_change_only_compares_like_with_like(two_winters: Registry) -> None:
+    # 15 (S1 total) vs 5.33 (S2 mean) is +181%: not a comparison the check allows.
+    issues = citations.check("Send-out is 181% above last winter [S1, S2].", two_winters)
+    assert "181 not found" in issues[0]
+
+
+TTF_WEEK = {
+    "data": [
+        {"date": "2026-12-11", "price_eur_per_mwh": 74.67},  # last Friday
+        {"date": "2026-12-14", "price_eur_per_mwh": 70.10},
+        {"date": "2026-12-15", "price_eur_per_mwh": 70.90},
+        {"date": "2026-12-18", "price_eur_per_mwh": 71.69},
+    ],
+    "source": [
+        {
+            "dataset": "Yahoo Finance TTF=F",
+            "first_date": "2026-12-08",
+            "last_date": "2026-12-18",
+            "url": "https://query1.finance.yahoo.com/v8/finance/chart/TTF=F",
+        }
+    ],
+}
+
+
+def test_week_on_week_move_from_any_close_to_the_latest_passes() -> None:
+    r = Registry()
+    r.add_result(TTF_WEEK)
+    answer = (
+        "TTF fell 4.0% on the week, from 74.67 EUR/MWh last Friday to 71.69 on 18 Dec [S1]. "
+        "It rose 2.3% from Monday's 70.10, down 2.98 EUR/MWh on the week overall [S1]."
+    )
+    assert citations.check(answer, r) == []
+
+
+def test_unsupported_percentage_is_still_caught() -> None:
+    r = Registry()
+    r.add_result(TTF_WEEK)
+    issues = citations.check("TTF rallied 9% this week [S1].", r)
+    assert "9 not found" in issues[0]
