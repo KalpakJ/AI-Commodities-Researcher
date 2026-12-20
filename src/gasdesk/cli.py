@@ -1,15 +1,19 @@
-"""Command line: `gasdesk db init`, `gasdesk ingest {storage,lng,weather,flows,prices}` and
-`gasdesk quality` (cross-source audit of what is stored)."""
+"""Command line: `gasdesk db init`, `gasdesk ingest {storage,lng,weather,flows,prices}`,
+`gasdesk quality` (cross-source audit of what is stored) and `gasdesk mcp {serve,tools,call}`
+(the agent's MCP data tools)."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import time
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
+from typing import Any
 
+import anyio
 import httpx
 import pandas as pd
 import psycopg
@@ -19,6 +23,7 @@ from gasdesk.config import Settings
 from gasdesk.ingest import audit, entsog, gie, openmeteo, prices
 from gasdesk.ingest.common import utc_now
 from gasdesk.ingest.quality import QualityError, QualityIssue, errors
+from gasdesk.mcp_server import server as mcp_server
 from gasdesk.store import postgres
 from gasdesk.store.arctic import TimeSeriesStore
 
@@ -246,6 +251,16 @@ def ingest_prices(
     return total
 
 
+def _json_object(value: str) -> dict[str, Any]:
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise argparse.ArgumentTypeError('expected a JSON object, e.g. \'{"country": "EU"}\'')
+    return parsed
+
+
 def _countries(value: str) -> list[str]:
     return [c.strip().upper() for c in value.split(",") if c.strip()]
 
@@ -264,6 +279,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     quality.add_argument(
         "--no-postgres", action="store_true", help="audit only ArcticDB (Postgres not running)"
+    )
+
+    mcp = sub.add_parser("mcp", help="the agent's data tools over MCP")
+    mcp.add_argument(
+        "action",
+        choices=["serve", "tools", "call"],
+        help="serve: run the MCP server on stdio; tools: list them; call: run one and print JSON",
+    )
+    mcp.add_argument("tool", nargs="?", help="call only: tool name, e.g. get_storage")
+    mcp.add_argument(
+        "--args",
+        type=_json_object,
+        default={},
+        help='call only: JSON arguments, e.g. \'{"country": "EU", "start": "2026-12-01"}\'',
     )
 
     ingest = sub.add_parser(
@@ -310,6 +339,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "quality":
         return _main_quality(args, settings)
+
+    if args.command == "mcp":
+        return _main_mcp(args, settings)
 
     end: date = args.end or utc_now().date()
     countries: list[str] = args.countries or DEFAULT_COUNTRIES.get(args.source, [])
@@ -377,6 +409,23 @@ def _main_quality(args: argparse.Namespace, settings: Settings) -> int:
     statuses, issues = audit.run_audit(audit.merge(*parts), start, today)
     print(audit.format_report(statuses, issues))
     return 1 if errors(issues) else 0
+
+
+def _main_mcp(args: argparse.Namespace, settings: Settings) -> int:
+    if args.action == "serve":
+        mcp_server.serve(settings)
+        return 0
+    backends = mcp_server.Backends.from_settings(settings)
+    if args.action == "tools":
+        for name, description in anyio.run(mcp_server.list_tools, backends):
+            print(f"{name:26} {description}")
+        return 0
+    if not args.tool:
+        log.error("name the tool to call, e.g. gasdesk mcp call get_storage --args '{...}'")
+        return 2
+    ok, text = anyio.run(mcp_server.call_tool, backends, args.tool, args.args)
+    print(text if ok else f"error: {text}", file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
 
 
 def _main_prices(args: argparse.Namespace, settings: Settings, end: date) -> int:

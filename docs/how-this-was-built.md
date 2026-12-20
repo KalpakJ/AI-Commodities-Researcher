@@ -103,3 +103,31 @@ agent was wrong.
 
 **Rewritten by hand**
 - (fill in)
+
+## Day 5 (Sat 27 Dec 2026, done early on 20 Dec): MCP server with cited tools
+
+**Delegated to Claude Code**
+- `mcp_server/tools.py`: six data tools (storage, storage vs the 5-year range, LNG, weather,
+  flows, prices), free of MCP so the agent and evals can also call them directly. Each returns
+  typed rows and citations.
+- `mcp_server/server.py`: the tools on the official MCP Python SDK (v2, `MCPServer`), with
+  structured output schemas, read-only annotations and argument validation
+- `gasdesk mcp {serve,tools,call}` CLI, and tests: unit tests on ArcticDB and an in-process MCP
+  client, integration tests on Postgres
+
+**Decisions**
+- One citation per dataset per call, with a URL rebuilt for exactly the returned date range,
+  rather than every ingestion batch's request URL (a year of storage would cite hundreds of
+  overlapping batches). The batch URLs stay in the stores for audit.
+- No data is an error result with the stored date range, never an empty table, so the agent has
+  nothing to quote and can retry with dates that exist. Same for a store that is down.
+- Calls are capped at 400 days to keep the model's context small; summaries belong in tools such
+  as `get_storage_vs_five_year`, which reuses the dashboard's tested 5-year-range maths.
+- The TTF forward curve tool is left out: there is no free curve data in the stores yet.
+
+**Where the agent was wrong**
+- Its first server test expected a bad country code to fail before Postgres was touched, but the
+  tool opened the connection first. Country codes are now validated in the tool's input schema.
+
+**Rewritten by hand**
+- (fill in)
