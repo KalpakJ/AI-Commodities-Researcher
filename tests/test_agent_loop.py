@@ -13,6 +13,7 @@ from google.genai import types
 
 from gasdesk import cli
 from gasdesk.agent import loop, toolbox
+from gasdesk.agent.gemini import GeminiError, describe_api_error
 from gasdesk.agent.loop import Answer
 from gasdesk.config import Settings
 from gasdesk.mcp_server import server, tools
@@ -172,3 +173,35 @@ def test_cli_ask_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GASDESK_GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(cli, "Settings", lambda: Settings(_env_file=None))
     assert cli.main(["ask", "anything"]) == 2
+
+
+class FailingModel:
+    """Fails like Gemini does when the free-tier quota is used up."""
+
+    async def generate(
+        self, contents: Sequence[types.Content], config: types.GenerateContentConfig
+    ) -> types.Content:
+        raise GeminiError(describe_api_error(429, "You exceeded your current quota.", "PerDay"))
+
+
+def test_model_error_is_not_wrapped_in_exception_groups(backends: server.Backends) -> None:
+    with pytest.raises(GeminiError, match="daily quota"):
+        anyio.run(toolbox.ask, "TTF?", FailingModel(), backends, None)
+
+
+def test_cli_ask_reports_a_model_error_in_one_line(
+    backends: server.Backends,
+    price_store: TimeSeriesStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("GASDESK_ARCTIC_URI", price_store.uri)
+    monkeypatch.setattr(cli, "gemini_model", lambda _: FailingModel())
+    assert cli.main(["ask", "What did TTF do?"]) == 1
+    assert capsys.readouterr().out == ""
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert "\n" not in errors[0].getMessage()
+    assert "midnight Pacific" in errors[0].getMessage()
+    assert "Traceback" not in caplog.text
