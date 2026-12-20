@@ -145,3 +145,47 @@ def test_check_warns_on_gaps() -> None:
     rows = [r for r in rows if r.gas_day != date(2026, 12, 15)]
     issues = entsog.check(rows, units, START, END, date(2026, 12, 30))
     assert [(i.check, i.severity) for i in issues] == [("no_gaps", "warning")]
+
+
+def test_fetch_does_not_duplicate_chunk_boundary_days(no_sleep: list[float]) -> None:
+    """Each request asks one day past its chunk; that day must only come from the next chunk."""
+    template = raw()[0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        first = date.fromisoformat(request.url.params["from"])
+        last = date.fromisoformat(request.url.params["to"])  # served inclusive, worst case
+        days = [date.fromordinal(n) for n in range(first.toordinal(), last.toordinal() + 1)]
+        body = [{**template, "periodFrom": f"{d.isoformat()}T06:00:00+01:00"} for d in days]
+        return httpx.Response(200, json={"meta": {}, "aggregatedData": body})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    start, end = date(2021, 9, 12), date(2021, 11, 12)  # chunk boundaries 2021-10-13, 11-12
+    records = entsog.fetch("DE", start, end, client=client, sleep=no_sleep.append)
+    rows, units = entsog.parse(records, "DE", start, end, now=NOW)
+    assert len(rows) == (end - start).days + 1
+    issues = entsog.check(rows, units, start, end, TODAY)
+    assert not [i for i in issues if i.check == "unique_key"]
+
+
+def _many_rows(n: int) -> list[entsog.FlowDay]:
+    rows, _ = entsog.parse(raw(), "DE", START, END, now=NOW)
+    return [rows[0].model_copy(update={"adjacent_system_key": f"X{i}"}) for i in range(n)]
+
+
+def test_isolated_outlier_is_quarantined_not_blocking() -> None:
+    rows = _many_rows(200)
+    rows[7] = rows[7].model_copy(update={"physical_flow_twh": 24.9408847})
+    clean, issues = entsog.quarantine_outliers(rows)
+    assert clean[7].physical_flow_twh is None
+    assert clean[8].physical_flow_twh == rows[8].physical_flow_twh
+    assert [(i.check, i.severity) for i in issues] == [("quarantine:physical_flow_twh", "warning")]
+    assert "24.9408847" in issues[0].message
+    assert not [i for i in entsog.check(clean, {"kWh/d"}, START, END, TODAY) if "range" in i.check]
+
+
+def test_many_outliers_are_not_quarantined() -> None:
+    rows = [r.model_copy(update={"physical_flow_twh": 948.0}) for r in _many_rows(200)[:10]]
+    rows += _many_rows(200)[10:]
+    clean, issues = entsog.quarantine_outliers(rows)
+    assert clean == rows
+    assert issues == []

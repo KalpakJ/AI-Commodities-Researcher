@@ -94,7 +94,8 @@ def ingest_flows(
     for country in countries:
         raw = entsog.fetch(country, start, end, client=client, sleep=sleep)
         rows, units = entsog.parse(raw, country, start, end)
-        _gate(entsog.check(rows, units, start, end, today), f"flows {country}")
+        rows, quarantined = entsog.quarantine_outliers(rows)
+        _gate(quarantined + entsog.check(rows, units, start, end, today), f"flows {country}")
         total += write(rows)
         log.info("flows %s: wrote %d rows", country, len(rows))
     return total

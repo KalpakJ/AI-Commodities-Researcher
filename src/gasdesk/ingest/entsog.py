@@ -12,7 +12,9 @@ example "entry into Germany (THE) from Transmission NO" or "exit from Germany in
 `distribution`, `final_consumers` or `other`. Net pipeline imports for a country are entry minus
 exit where `adjacent_kind = 'transmission'`.
 
-The API caps a query at 60 seconds, so long backfills are split into monthly requests.
+The API caps a query at 60 seconds, so long backfills are split into monthly requests. Each
+request asks one day past its chunk, so `fetch` keeps only the gas days the chunk owns; otherwise
+every chunk boundary day would arrive twice.
 """
 
 from __future__ import annotations
@@ -166,6 +168,10 @@ def _records(body: Any) -> list[dict[str, Any]]:
     return list(lists[0])
 
 
+def _gas_day_of_raw(item: dict[str, Any]) -> date:
+    return gas_day_of(AggregatedRecord.model_validate(item).period_from)
+
+
 def fetch(
     country: str,
     start: date,
@@ -187,7 +193,9 @@ def fetch(
                 log.warning("entsog %s %s..%s: no data (404)", country, c_start, c_end)
                 continue
             raise
-        records.extend(_records(body))
+        # Each request reaches one day past its chunk (see `_query`); that day belongs to the
+        # next chunk, so keep only this chunk's gas days or boundary days arrive twice.
+        records.extend(r for r in _records(body) if c_start <= _gas_day_of_raw(r) <= c_end)
     log.info("entsog %s %s..%s: %d records", country, start, end, len(records))
     return records
 
@@ -249,6 +257,10 @@ def parse(
 MAX_LAG_DAYS = 3
 # One record above this is almost certainly a unit error: all of Germany uses ~4 TWh on a cold day.
 MAX_ROW_TWH = 6.0
+# ENTSOG has a few isolated bad records (e.g. DE entry from Storage = 24.9 TWh on 2022-07-29).
+# Up to this share of a batch is quarantined (value set to None, rest of the batch stored); more
+# than that points to a systematic unit problem and the range check blocks the write.
+MAX_QUARANTINE_SHARE = 0.01
 
 
 def key(r: FlowDay) -> tuple[str, date, str, str, str, str]:
@@ -260,6 +272,38 @@ def key(r: FlowDay) -> tuple[str, date, str, str, str, str]:
         r.direction,
         r.adjacent_system_key,
     )
+
+
+def _label(r: FlowDay) -> str:
+    return f"{r.country_code} {r.gas_day} {r.direction} {r.adjacent_system_key}"
+
+
+def quarantine_outliers(
+    rows: list[FlowDay], max_share: float = MAX_QUARANTINE_SHARE
+) -> tuple[list[FlowDay], list[QualityIssue]]:
+    """Blank out isolated flows outside [0, MAX_ROW_TWH] so one bad record cannot block a batch.
+
+    The row stays (the day and its metadata are real) but `physical_flow_twh` becomes None, so no
+    implausible number can reach an answer. If more than `max_share` of the batch is out of
+    range, rows are returned unchanged and `check` rejects the batch.
+    """
+    bad = [
+        i
+        for i, r in enumerate(rows)
+        if r.physical_flow_twh is not None and not 0.0 <= r.physical_flow_twh <= MAX_ROW_TWH
+    ]
+    if not bad or len(bad) > max_share * len(rows):
+        return rows, []
+    out = list(rows)
+    for i in bad:
+        out[i] = rows[i].model_copy(update={"physical_flow_twh": None})
+    shown = ", ".join(f"{_label(rows[i])}={rows[i].physical_flow_twh}" for i in bad[:5])
+    issue = QualityIssue(
+        "quarantine:physical_flow_twh",
+        "warning",
+        f"{len(bad)} value(s) outside [0.0, {MAX_ROW_TWH}] set to empty: {shown}",
+    )
+    return out, [issue]
 
 
 def check(
@@ -274,11 +318,7 @@ def check(
             QualityIssue("unit", "error", f"unknown ENTSOG unit(s) {unknown}, expected kWh/d")
         )
     issues += check_unique(rows, key)
-
-    def label(r: FlowDay) -> str:
-        return f"{r.country_code} {r.gas_day} {r.direction} {r.adjacent_system_key}"
-
-    issues += check_range(rows, "physical_flow_twh", 0.0, MAX_ROW_TWH, label)
+    issues += check_range(rows, "physical_flow_twh", 0.0, MAX_ROW_TWH, _label)
     bad_direction = sorted({r.direction for r in rows} - {"entry", "exit"})
     if bad_direction:
         issues.append(QualityIssue("direction", "error", f"unknown direction(s) {bad_direction}"))
