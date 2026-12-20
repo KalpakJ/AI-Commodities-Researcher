@@ -79,7 +79,8 @@ cities.
 
 A Dagster job, `daily_ingest`, runs every day at 20:00 Brussels time (19:00 UK), after GIE's
 evening publication. It re-fetches a short trailing window of every source (10 days for storage,
-LNG and flows, 14 for weather and prices, so revisions and missed days are picked up), then runs
+LNG and flows, 14 for weather and daily prices, 120 for the IMF monthly price, which lags about two
+months), so revisions and missed days are picked up, then runs
 the `gasdesk quality` audit over both stores.
 
 ```bash
@@ -92,7 +93,8 @@ Open http://localhost:3000. The schedule is on by default but only fires while `
 running. Click **Materialize all** to run it now.
 
 - Retries: each ingest retries up to 3 times with exponential backoff (about 1, 2 and 4 minutes)
-  on network or server errors. A failed quality check or a missing API key fails at once.
+  on network or server errors. A failed quality check, a frame that breaks the ArcticDB schema, or
+  a missing API key fails at once.
   Price series whose keys are not set are skipped with a note.
 - Run log: every run, its logs, and each step's rows written and date window are kept in
   `DAGSTER_HOME` (Runs tab, and the asset pages). The audit attaches its full report and fails

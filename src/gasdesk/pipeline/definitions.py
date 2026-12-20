@@ -3,8 +3,8 @@
 Run the UI and scheduler with `uv run dagster dev -m gasdesk.pipeline.definitions` (see README).
 
 - Retries: each ingest retries up to 3 times with exponential backoff (1, 2, 4 min, jittered) on
-  network or server errors. A failed quality check or a missing API key fails at once, because
-  retrying cannot fix it.
+  network or server errors. A failed quality check, a frame that breaks the store schema, or a
+  missing API key fails at once, because retrying cannot fix it.
 - Run log: Dagster keeps every run, its logs and each asset's metadata (rows written, window,
   notes) in DAGSTER_HOME. The quality audit attaches its full report to every run.
 """
@@ -21,6 +21,7 @@ from gasdesk.config import Settings
 from gasdesk.ingest.common import utc_now
 from gasdesk.ingest.quality import QualityError, errors
 from gasdesk.pipeline import tasks
+from gasdesk.store.arctic import SchemaError
 
 GROUP: Final = "gasdesk"
 SCHEDULE_CRON: Final = "0 20 * * *"  # GIE publishes at 18:00 CET and revises at 19:30
@@ -37,7 +38,7 @@ def _run_step(
     """Run one ingest step and turn its result, or its failure, into Dagster terms."""
     try:
         result = step(Settings(), utc_now().date())
-    except (QualityError, tasks.MissingConfig) as exc:
+    except (QualityError, SchemaError, tasks.MissingConfig) as exc:
         raise dg.Failure(description=str(exc), allow_retries=False) from exc
     for note in result.notes:
         context.log.info(note)

@@ -95,6 +95,11 @@ agent was wrong.
 **Where the agent was wrong**
 - Its first Dagster module used `from __future__ import annotations`, which turns the `context`
   type hint into a string that Dagster rejects; `dagster definitions validate` caught it.
+- The first live run failed on prices: the daily 14-day window holds no IMF monthly observation
+  (it lags about two months), and an empty price frame got a tz-naive index that the ArcticDB
+  schema check rejects. Dagster then retried this schema error 3 times. Fixed by building every
+  price index as UTC (empty or not), fetching the IMF series over 120 days, and not retrying
+  schema errors. The tests had only used non-empty fixtures.
 
 **Rewritten by hand**
 - (fill in)

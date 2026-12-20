@@ -136,6 +136,21 @@ def test_imf_monthly_converted() -> None:
     assert df["price_eur_per_mwh"].iloc[1] == pytest.approx(10.05 / 0.29307107 / 1.1625, 1e-4)
 
 
+def test_empty_windows_still_match_the_store_schema(tmp_path: Path) -> None:
+    """A window with no observations (the IMF series lags ~2 months) is a valid, empty batch."""
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    frames = [
+        prices.imf_frame([], [], "u", "fx", now),
+        prices.henry_hub_frame([], [], "u", "fx", now),
+        prices.ttf_frame([], "u", now),
+        prices.fx_frame([], "u", now),
+    ]
+    store = TimeSeriesStore(f"lmdb://{tmp_path.as_posix()}/arctic?map_size=50MB")
+    for df in frames:
+        validate(df)
+        assert store.upsert(prices.LIBRARY, "eu_gas_imf_monthly", df) == 0
+
+
 def test_fx_on_does_not_carry_rates_too_far() -> None:
     fx = [prices.Observation(date(2026, 12, 1), 1.1)]
     assert prices.fx_on(fx, [date(2026, 11, 30), date(2026, 12, 6), date(2026, 12, 7)]) == [

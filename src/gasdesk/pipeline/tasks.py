@@ -34,7 +34,10 @@ LOOKBACK_DAYS: Final[dict[str, int]] = {
     "flows": 10,
     "weather": 14,
     "prices": 14,
+    # The IMF monthly price is published about two months after the month it covers.
+    "prices_monthly": 120,
 }
+MONTHLY_SERIES: Final[frozenset[prices.Series]] = frozenset({"imf"})
 AUDIT_DAYS: Final = 90
 
 
@@ -142,10 +145,25 @@ def run_prices(settings: Settings, today: date) -> StepResult:
 
     eia = settings.eia_api_key.get_secret_value() if settings.eia_api_key else None
     fred = settings.fred_api_key.get_secret_value() if settings.fred_api_key else None
+    daily = [s for s in series if s not in MONTHLY_SERIES]
+    monthly = [s for s in series if s in MONTHLY_SERIES]
+    n = 0
     with httpx.Client(timeout=cli.HTTP_TIMEOUT_SECONDS) as client:
-        n = cli.ingest_prices(
-            series, start, end, eia_key=eia, fred_key=fred, client=client, write=write, today=today
-        )
+        for batch, (b_start, b_end) in (
+            (daily, (start, end)),
+            (monthly, window("prices_monthly", today)),
+        ):
+            if batch:
+                n += cli.ingest_prices(
+                    batch,
+                    b_start,
+                    b_end,
+                    eia_key=eia,
+                    fred_key=fred,
+                    client=client,
+                    write=write,
+                    today=today,
+                )
     return StepResult(n, start, end, notes)
 
 
