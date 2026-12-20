@@ -1,4 +1,5 @@
-"""Command line: `gasdesk db init` and `gasdesk ingest {storage,lng,weather,flows,prices}`."""
+"""Command line: `gasdesk db init`, `gasdesk ingest {storage,lng,weather,flows,prices}` and
+`gasdesk quality` (cross-source audit of what is stored)."""
 
 from __future__ import annotations
 
@@ -11,10 +12,11 @@ from datetime import date, timedelta
 
 import httpx
 import pandas as pd
+import psycopg
 from pydantic import BaseModel
 
 from gasdesk.config import Settings
-from gasdesk.ingest import entsog, gie, openmeteo, prices
+from gasdesk.ingest import audit, entsog, gie, openmeteo, prices
 from gasdesk.ingest.common import utc_now
 from gasdesk.ingest.quality import QualityError, QualityIssue, errors
 from gasdesk.store import postgres
@@ -255,6 +257,14 @@ def build_parser() -> argparse.ArgumentParser:
     db = sub.add_parser("db", help="database admin")
     db.add_argument("action", choices=["init"], help="create tables (idempotent)")
 
+    quality = sub.add_parser("quality", help="audit stored data: staleness, gaps, units, sources")
+    quality.add_argument(
+        "--days", type=int, default=90, help="look for gaps over the last N days (default 90)"
+    )
+    quality.add_argument(
+        "--no-postgres", action="store_true", help="audit only ArcticDB (Postgres not running)"
+    )
+
     ingest = sub.add_parser(
         "ingest", help="fetch, check and store a source (prices: ArcticDB, others: Postgres)"
     )
@@ -296,6 +306,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             postgres.apply_schema(admin_conn)
         log.info("schema applied")
         return 0
+
+    if args.command == "quality":
+        return _main_quality(args, settings)
 
     end: date = args.end or utc_now().date()
     countries: list[str] = args.countries or DEFAULT_COUNTRIES.get(args.source, [])
@@ -347,6 +360,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 conn.close()
     log.info("%s: %d rows %s", args.source, n, "checked" if args.dry_run else "written")
     return 0
+
+
+def _main_quality(args: argparse.Namespace, settings: Settings) -> int:
+    today = utc_now().date()
+    start = today - timedelta(days=args.days)
+    parts = [audit.load_arctic(TimeSeriesStore(settings.arctic_uri), start)]
+    if not args.no_postgres:
+        try:
+            with postgres.connect(settings.database_url) as conn:
+                parts.append(audit.load_postgres(conn, start))
+        except psycopg.OperationalError as exc:
+            log.error("cannot reach Postgres (%s); start it or pass --no-postgres", exc)
+            return 2
+    statuses, issues = audit.run_audit(audit.merge(*parts), start, today)
+    print(audit.format_report(statuses, issues))
+    return 1 if errors(issues) else 0
 
 
 def _main_prices(args: argparse.Namespace, settings: Settings, end: date) -> int:

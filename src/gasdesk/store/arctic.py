@@ -29,6 +29,7 @@ UNIT_SUFFIXES: Final = (
     "_eur_per_mwh",
     "_usd_per_eur",
     "_twh_per_day",
+    "_lng_1000m3",
     "_degree_days",
     "_twh",
     "_pct",
