@@ -1,6 +1,6 @@
-"""Command line: `gasdesk db init`, `gasdesk ingest {storage,lng,weather,flows,prices}`,
-`gasdesk quality` (cross-source audit of what is stored) and `gasdesk mcp {serve,tools,call}`
-(the agent's MCP data tools)."""
+"""Command line: `gasdesk ask "question"` (the cited research agent), `gasdesk db init`,
+`gasdesk ingest {storage,lng,weather,flows,prices}`, `gasdesk quality` (cross-source audit of
+what is stored) and `gasdesk mcp {serve,tools,call}` (the agent's MCP data tools)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,9 @@ import pandas as pd
 import psycopg
 from pydantic import BaseModel
 
+from gasdesk.agent import toolbox
+from gasdesk.agent.gemini import GeminiError, GeminiModel
+from gasdesk.agent.loop import Model
 from gasdesk.config import Settings
 from gasdesk.ingest import audit, entsog, gie, openmeteo, prices
 from gasdesk.ingest.common import utc_now
@@ -270,6 +273,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    ask = sub.add_parser("ask", help="ask the research agent a question (needs a Gemini key)")
+    ask.add_argument("question", help='e.g. "How full is EU gas storage against the 5-year range?"')
+    ask.add_argument(
+        "--show-work", action="store_true", help="print the plan and each tool call as it runs"
+    )
+
     db = sub.add_parser("db", help="database admin")
     db.add_argument("action", choices=["init"], help="create tables (idempotent)")
 
@@ -340,6 +349,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "quality":
         return _main_quality(args, settings)
 
+    if args.command == "ask":
+        return _main_ask(args, settings)
+
     if args.command == "mcp":
         return _main_mcp(args, settings)
 
@@ -409,6 +421,34 @@ def _main_quality(args: argparse.Namespace, settings: Settings) -> int:
     statuses, issues = audit.run_audit(audit.merge(*parts), start, today)
     print(audit.format_report(statuses, issues))
     return 1 if errors(issues) else 0
+
+
+def gemini_model(settings: Settings) -> Model:
+    """The agent's model. Tests replace this to run `gasdesk ask` without the Gemini API."""
+    if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value():
+        raise ValueError("GASDESK_GEMINI_API_KEY is not set (put it in .env)")
+    return GeminiModel(settings.gemini_api_key.get_secret_value(), settings.gemini_model)
+
+
+def _main_ask(args: argparse.Namespace, settings: Settings) -> int:
+    try:
+        model = gemini_model(settings)
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+    backends = mcp_server.Backends.from_settings(settings)
+    on_step = (lambda step: print(f"  .. {step}", file=sys.stderr)) if args.show_work else None
+    try:
+        answer = anyio.run(toolbox.ask, args.question, model, backends, on_step)
+    except GeminiError as exc:
+        log.error("%s", exc)
+        return 1
+    print(answer.markdown())
+    if answer.refused:
+        for issue in answer.issues:
+            log.warning("citation check: %s", issue)
+        return 1
+    return 0
 
 
 def _main_mcp(args: argparse.Namespace, settings: Settings) -> int:
