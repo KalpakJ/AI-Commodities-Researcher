@@ -10,6 +10,7 @@ dependencies = [
     "arcticdb>=7.3.0",
     "dagster>=1.13.35",
     "dagster-webserver>=1.13.35",
+    "google-genai>=3.12",
     "httpx>=0.29.0",
     "mcp>=2.4.0",
     "pandas>=2.3,<3",

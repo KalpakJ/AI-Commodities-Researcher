@@ -131,3 +131,33 @@ agent was wrong.
 
 **Rewritten by hand**
 - (fill in)
+
+## Day 6 (Sun 28 Dec 2026, done early on 20 Dec): the cited Gemini agent
+
+**Delegated to Claude Code**
+- `agent/loop.py`: plan (JSON, no tools), gather (up to 6 rounds of tool calls), answer, check,
+  one revision, then refuse if the check still fails. The model and the tools sit behind two
+  small protocols, so tests drive the whole loop with a scripted model and no network.
+- `agent/citations.py`: source ids (`S1`, `S2`, ...) for every citation a tool returns, and a
+  check that each sentence with a figure cites a known source whose data holds that figure
+- `agent/toolbox.py`: the MCP server through an in-process MCP client, with tool schemas passed
+  to Gemini as they are; `agent/gemini.py`: the `google-genai` client with retries on 429
+- `gasdesk ask` and a Streamlit chat page (`dashboard/chat.py`) that shows the plan and tool calls
+
+**Decisions**
+- The agent calls the tools through MCP rather than importing them, so it sees exactly what any
+  MCP client sees, error messages included.
+- Citations are checked in code, not trusted to the prompt. Allowed derived numbers are limited
+  to rounding and the change in one field between consecutive days or across the window; sums
+  and averages would need their own tool, so the result is still checkable.
+- A draft that fails the check twice is withheld, not shown with a warning: no source, no number.
+- Kj deferred the TTF forward curve tool (decision card, 20 Dec). The agent has no curve tool
+  yet and says so when asked about the curve or seasonal spreads.
+- Each chat question is answered on its own, without the earlier turns: simpler to evaluate,
+  and multi-turn memory can come with the morning note.
+
+**Where the agent was wrong**
+- (fill in after the first live runs)
+
+**Rewritten by hand**
+- (fill in)

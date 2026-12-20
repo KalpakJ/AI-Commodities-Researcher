@@ -26,3 +26,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = Field(
         default=None, description="Google Gemini API key (from Google AI Studio)."
     )
+    gemini_model: str = Field(
+        default="gemini-3.8-flash",
+        description="Gemini model for the agent. Any model on your AI Studio tier works.",
+    )

@@ -140,6 +140,36 @@ uv run gasdesk mcp serve                                             # stdio, fo
 To browse the tools in a UI, run MCP Inspector (needs Node.js):
 `npx @modelcontextprotocol/inspector uv run gasdesk mcp serve`.
 
+## Ask the agent (Gemini)
+
+The agent answers a question in four steps: it plans which tools to call, calls them through the
+MCP server, writes an answer with a source id after every number, then checks that answer. The
+check rejects any number that has no source, cites an unknown source, or doesn't appear in the
+cited data (rounding, and the change between two days of one field, are allowed). A failing
+draft gets one rewrite; if that fails too, the agent refuses rather than show an unsourced number.
+When data is missing, the tools say so and the agent says the data isn't available.
+
+Needs `GASDESK_GEMINI_API_KEY` in `.env` (free key from
+[Google AI Studio](https://aistudio.google.com/apikey)). The model defaults to `gemini-3.8-flash`;
+set `GASDESK_GEMINI_MODEL` to any model your AI Studio tier allows, such as
+`gemini-3.1-flash-lite` for higher free-tier limits. One question takes about 3 to 6 requests.
+
+```bash
+uv run gasdesk ask "How full is EU gas storage against the 5-year range?"
+uv run gasdesk ask "What did TTF do over the last two weeks?" --show-work   # plan + tool calls
+uv run streamlit run src/gasdesk/dashboard/chat.py                         # chat page
+```
+
+Example output shape (numbers depend on what you have loaded):
+
+```
+EU storage was 71.2% full on gas day 18 Dec 2026, 4.1 points below the 5-year average [S1].
+
+**Sources**
+
+- [S1] GIE AGSI+, 2021-01-01 to 2026-12-18: https://agsi.gie.eu/api?...
+```
+
 ## Layout
 
 ```
@@ -147,11 +177,11 @@ src/gasdesk/
   ingest/      one module per data source, Pydantic models, quality checks
   store/       Postgres for daily fundamentals, ArcticDB for prices, pgvector for report text
   mcp_server/  typed MCP tools, each returning {data, source}
-  agent/       Gemini agent loop, morning-note generator
+  agent/       Gemini agent loop with citation check (morning note to come)
   evals/       golden questions and scorers
   models/      storage-injection model and backtests
   pipeline/    Dagster assets, daily job and schedule
-  dashboard/   Streamlit pages (storage vs the 5-year range)
+  dashboard/   Streamlit pages (storage vs the 5-year range, agent chat)
   config.py    settings from GASDESK_* env vars
 tests/
 docker/postgres/init/   SQL run when the database volume is first created
