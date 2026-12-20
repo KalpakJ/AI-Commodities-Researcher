@@ -1,0 +1,79 @@
+{
+ "response": {
+  "total": "5",
+  "dateFormat": "YYYY-MM-DD",
+  "frequency": "daily",
+  "data": [
+   {
+    "period": "2026-12-14",
+    "duoarea": "RGC",
+    "area-name": "NA",
+    "product": "EPG0",
+    "product-name": "Natural Gas",
+    "process": "PS0",
+    "process-name": "Spot Price",
+    "series": "RNGWHHD",
+    "series-description": "Henry Hub Natural Gas Spot Price (Dollars per Million Btu)",
+    "value": 3.95,
+    "units": "$/MMBTU"
+   },
+   {
+    "period": "2026-12-15",
+    "duoarea": "RGC",
+    "area-name": "NA",
+    "product": "EPG0",
+    "product-name": "Natural Gas",
+    "process": "PS0",
+    "process-name": "Spot Price",
+    "series": "RNGWHHD",
+    "series-description": "Henry Hub Natural Gas Spot Price (Dollars per Million Btu)",
+    "value": "4.02",
+    "units": "$/MMBTU"
+   },
+   {
+    "period": "2026-12-16",
+    "duoarea": "RGC",
+    "area-name": "NA",
+    "product": "EPG0",
+    "product-name": "Natural Gas",
+    "process": "PS0",
+    "process-name": "Spot Price",
+    "series": "RNGWHHD",
+    "series-description": "Henry Hub Natural Gas Spot Price (Dollars per Million Btu)",
+    "value": 3.88,
+    "units": "$/MMBTU"
+   },
+   {
+    "period": "2026-12-17",
+    "duoarea": "RGC",
+    "area-name": "NA",
+    "product": "EPG0",
+    "product-name": "Natural Gas",
+    "process": "PS0",
+    "process-name": "Spot Price",
+    "series": "RNGWHHD",
+    "series-description": "Henry Hub Natural Gas Spot Price (Dollars per Million Btu)",
+    "value": "3.91",
+    "units": "$/MMBTU"
+   },
+   {
+    "period": "2026-12-18",
+    "duoarea": "RGC",
+    "area-name": "NA",
+    "product": "EPG0",
+    "product-name": "Natural Gas",
+    "process": "PS0",
+    "process-name": "Spot Price",
+    "series": "RNGWHHD",
+    "series-description": "Henry Hub Natural Gas Spot Price (Dollars per Million Btu)",
+    "value": 3.84,
+    "units": "$/MMBTU"
+   }
+  ],
+  "description": "Henry Hub spot"
+ },
+ "request": {
+  "command": "/v2/natural-gas/pri/fut/data/"
+ },
+ "apiVersion": "2.1.8"
+}

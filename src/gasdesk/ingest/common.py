@@ -37,7 +37,7 @@ def parse_number(value: Any) -> float | None:
     if isinstance(value, int | float):
         return float(value)
     text = str(value).strip().replace(",", "")
-    if text in {"", "-", "n/a", "N/A"}:
+    if text in {"", "-", ".", "n/a", "N/A"}:  # FRED uses "."
         return None
     return float(text)
 
