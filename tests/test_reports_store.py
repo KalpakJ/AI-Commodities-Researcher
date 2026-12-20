@@ -143,7 +143,7 @@ def test_replace_document_drops_old_passages(loaded: Conn) -> None:
 
 def test_tool_cites_each_document_once(loaded: Conn) -> None:
     result = tools.search_reports(
-        loaded, EMBEDDER, "LNG imports storage", None, None, None, 6, today=TODAY
+        loaded, EMBEDDER, "ACER LNG imports injection spreads", None, None, None, 6, today=TODAY
     )
     urls = [p.url for p in result.data]
     assert len(urls) > len(set(urls))  # several passages of one document...
@@ -238,3 +238,17 @@ def test_why_answer_cites_prices_and_a_report(loaded: Conn, price_store: TimeSer
     assert "[S2] GIE: Storage withdrawals accelerate, 2026-12-10: https://gie.test/" in (
         answer.markdown()
     )
+
+
+def test_an_unrelated_query_finds_nothing_rather_than_neighbours(loaded: Conn) -> None:
+    assert _search(loaded, "chocolate cake recipe") != []  # no floor: nearest neighbours
+    assert _search(loaded, "chocolate cake recipe", min_similarity=0.2) == []
+    with pytest.raises(tools.NoData, match="are about 'chocolate cake recipe'"):
+        tools.search_reports(
+            loaded, EMBEDDER, "chocolate cake recipe", None, None, None, 6, today=TODAY
+        )
+
+
+def test_a_keyword_match_passes_the_floor(loaded: Conn) -> None:
+    hits = _search(loaded, "Troll", min_similarity=0.99)  # no vector is that close
+    assert [h.source_url for h in hits] == ["https://entsog.test/wso.pdf"]

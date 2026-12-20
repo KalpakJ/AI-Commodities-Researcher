@@ -192,6 +192,13 @@ agent was wrong.
 **Where the agent was wrong**
 - Its first end-to-end test answer wrote "between 15 and 17 Dec", and the citation check
   rightly read "15" as an uncited figure. Dates in answers need the month on both days.
+- The first real run on Kj's laptop (10 documents, 379 passages, 47 s with the model download,
+  19 s for an unchanged re-run) found three gaps: three news pages had no date the code could
+  read (ACER prints "7.7.2026", GIE "April 9, 2026" under the headline), search had no
+  relevance floor, so "Troll outage" returned six unrelated passages to cite, and passages
+  carried running page headers, tables of contents and chart-axis numbers. Fixed with dates
+  read from the top of the page, a similarity floor calibrated on real queries (relevant 0.70
+  to 0.88, off-topic 0.45 to 0.59) or a keyword match, and a prose filter at chunking.
 - An older audit test had its own copy of the test-schema fixture without `public` on the
   search path, so the `vector` type was not found; it now uses the shared fixture.
 

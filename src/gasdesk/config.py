@@ -39,3 +39,8 @@ class Settings(BaseSettings):
         default="data/models",
         description="Folder the embedding model is downloaded to (once, about 70 MB).",
     )
+    report_min_similarity: float | None = Field(
+        default=None,
+        description="Cosine similarity below which a report passage is unrelated to the query "
+        "(unless it matches the query's words). Default: 0.70, set for bge-small.",
+    )

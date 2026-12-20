@@ -32,3 +32,9 @@ def test_make_embedder_does_not_load_a_model_until_used() -> None:
     lazy = make_embedder("BAAI/bge-small-en-v1.5", "data/models")
     assert isinstance(lazy, FastEmbedder)
     assert lazy.name == "BAAI/bge-small-en-v1.5"
+
+
+def test_min_similarity_defaults_and_overrides() -> None:
+    assert make_embedder("BAAI/bge-small-en-v1.5").min_similarity == 0.70
+    assert make_embedder("BAAI/bge-small-en-v1.5", None, 0.65).min_similarity == 0.65
+    assert 0 < HashEmbedder().min_similarity < 1

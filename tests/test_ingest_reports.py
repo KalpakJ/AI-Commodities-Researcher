@@ -130,10 +130,78 @@ def test_a_word_longer_than_the_limit_is_hard_split() -> None:
     assert [len(c) for c in chunks] == [300, 300, 100]
 
 
+PROSE = (
+    "Storage withdrawals rose sharply this week as a cold spell reached northwest Europe, "
+    "and LNG send-out stayed close to its seasonal high while pipeline imports were steady."
+)
+
+
 def test_pdf_passages_stay_on_their_page() -> None:
-    pieces = reports.chunk_pages(["Page one text.", "", "Page three text."], "pdf")
-    assert pieces == [(1, "Page one text."), (3, "Page three text.")]
-    assert reports.chunk_pages(["Web text."], "html") == [(None, "Web text.")]
+    pieces = reports.chunk_pages([PROSE, "", PROSE], "pdf")
+    assert pieces == [(1, PROSE), (3, PROSE)]
+    assert reports.chunk_pages([PROSE], "html") == [(None, PROSE)]
+
+
+@pytest.mark.parametrize(
+    "junk",
+    [
+        "1 Introduction ........................ 5 2 Supply ........................ 9 "
+        "3 Demand ........................ 14 4 Storage ........................ 21",
+        "15 4 48 20 7 16 23 19 3 4 2 4 10 5 22 22 22 2 9 9 7 2 5 4 9 5 14 0 10 20 30 40 50",
+        "@eu-acer.bsky.social linkedin.com/company/eu-acer info@acer.europa.eu acer.europa.eu",
+        "Figure 26. Cold Winter case.",
+    ],
+)
+def test_tables_of_contents_chart_axes_and_covers_are_dropped(junk: str) -> None:
+    assert not reports.is_prose(junk)
+    assert reports.chunk_pages([junk], "pdf") == []
+
+
+def test_running_headers_and_page_numbers_are_removed() -> None:
+    topics = ["storage", "LNG", "demand", "supply", "prices"]
+    raw = [
+        f"Winter Supply Outlook 2025/26 SO0071-25 October 2025\nPage {n} of 56\n"
+        f"This page is about {topic}.\nMore on {topic}.\nFigure {n}.\nA note on {topic}.\n"
+        f"Ends with {topic}.\nClosing {topic}.\n{n}"
+        for n, topic in enumerate(topics, start=1)
+    ]
+    cleaned = reports.drop_running_lines(raw)
+    lines = cleaned[2].splitlines()
+    # The header, the page line and the page number go; "Figure 3." in mid-page stays.
+    assert lines[0] == "This page is about demand."
+    assert "Figure 3." in lines
+    assert lines[-1] == "Closing demand."
+    assert reports.drop_running_lines(raw[:3]) == raw[:3]  # too few pages to tell
+
+
+def test_private_use_glyphs_are_removed() -> None:
+    assert reports.paragraphs("\uf03e In the Cold Winter case") == ["In the Cold Winter case"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("News 7.7.2026 The EU will need more LNG", date(2026, 7, 7)),
+        ("Press release April 9, 2026 Europe's gas security", date(2026, 4, 9)),
+        ("Brussels, 13 November 2026. ENTSO-E publishes", date(2026, 11, 13)),
+        ("Published 23.4.2026, last updated on 30.10.2026", date(2026, 4, 23)),
+        ("No date here, only 90% and 2026 targets", None),
+    ],
+)
+def test_date_in_text(text: str, expected: date | None) -> None:
+    assert reports.date_in_text(text) == expected
+
+
+def test_html_date_printed_under_the_headline_is_found() -> None:
+    body = "<p>" + PROSE + "</p>"
+    html = f"<html><body><main><h1>Gas news</h1><p>7.7.2026</p>{body * 4}</main></body></html>"
+    assert reports.extract_html(html.encode()).published_on == date(2026, 7, 7)
+
+
+def test_press_release_boilerplate_tail_is_cut() -> None:
+    body = [PROSE, PROSE, PROSE, "For media enquiries contact press", "About ENTSO-E ..."]
+    assert reports.drop_boilerplate_tail(body) == [PROSE] * 3
+    assert reports.drop_boilerplate_tail(["Share this", PROSE]) == ["Share this", PROSE]
 
 
 # --- quality -----------------------------------------------------------------------------------

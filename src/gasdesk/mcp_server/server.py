@@ -87,7 +87,11 @@ class Backends:
 
         store = functools.cache(lambda: TimeSeriesStore(settings.arctic_uri))
         embedder = functools.cache(
-            lambda: make_embedder(settings.embedding_model, settings.embedding_cache)
+            lambda: make_embedder(
+                settings.embedding_model,
+                settings.embedding_cache,
+                settings.report_min_similarity,
+            )
         )
         return cls(connect=connect, store=store, today=lambda: utc_now().date(), embedder=embedder)
 

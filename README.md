@@ -154,7 +154,11 @@ re-embedded only when its text changes.
 
 `search_reports` ranks passages twice, by embedding similarity and by Postgres full-text match,
 and merges the two lists (reciprocal rank fusion), so it finds both paraphrases and exact names
-such as "Troll". Each passage is cited like data: publisher and title, publication date, URL. The
+such as "Troll". A passage must either match the query's words or reach a minimum similarity
+(0.70 for bge-small, set from real searches; `GASDESK_REPORT_MIN_SIMILARITY`), so a question the
+reports don't cover gets "nothing found" rather than the nearest unrelated passages. Running
+page headers, tables of contents, chart axes and press-release boilerplate are dropped at
+ingest. Each passage is cited like data: publisher and title, publication date, URL. The
 citation check also accepts a figure quoted from a passage, but only with that report's source id.
 
 ```bash

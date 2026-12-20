@@ -506,6 +506,7 @@ def search_reports(
         end=end,
         publisher=publisher or None,
         limit=max(1, min(limit, MAX_PASSAGES)),
+        min_similarity=embedder.min_similarity,
     )
     if not hits:
         count, first, last = reports_store.stored_range(conn, embedder.name)
@@ -515,7 +516,10 @@ def search_reports(
             else "no reports are stored; run `gasdesk ingest reports`"
         )
         who = f" from {publisher}" if publisher else ""
-        raise NoData(f"no report passages{who} published between {start} and {end}; {stored}")
+        raise NoData(
+            f"no report passages{who} published between {start} and {end} are about "
+            f"{query!r}; {stored}. Say the reports do not cover it rather than guess."
+        )
     data = [
         Passage(
             publisher=h.publisher,

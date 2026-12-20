@@ -5,6 +5,11 @@ The default model is BAAI/bge-small-en-v1.5 through `fastembed` (ONNX on the CPU
 Passages and queries are embedded differently (bge prefixes queries with a retrieval
 instruction), so the protocol has one method for each.
 
+Each embedder has a `min_similarity`: the cosine similarity below which a passage counts as
+unrelated to the query (unless it also matches the query's words). For bge-small it was set from
+real searches over the report corpus: relevant passages scored 0.70 to 0.88, off-topic queries
+("Troll outage" with no Troll in the corpus, "chocolate cake recipe") 0.45 to 0.59.
+
 `HashEmbedder` is a deterministic bag-of-words stand-in with no model to download. Tests use
 it; it only matches shared words, so search quality with it is keyword-level.
 """
@@ -22,6 +27,7 @@ if TYPE_CHECKING:
 
 DIMENSIONS: Final = 384  # the width of `report_chunks.embedding`; every model must match it
 DEFAULT_MODEL: Final = "BAAI/bge-small-en-v1.5"
+DEFAULT_MIN_SIMILARITY: Final = 0.70  # calibrated for bge-small; see the module docstring
 _WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -29,6 +35,11 @@ class Embedder(Protocol):
     @property
     def name(self) -> str:
         """Stored with each document, so search never mixes vectors from two models."""
+        ...
+
+    @property
+    def min_similarity(self) -> float:
+        """Cosine similarity below which a passage is not a match on meaning."""
         ...
 
     def embed_passages(self, texts: Sequence[str]) -> list[list[float]]: ...
@@ -39,14 +50,24 @@ class Embedder(Protocol):
 class FastEmbedder:
     """A local ONNX embedding model. The model loads on first use, not on construction."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, cache_dir: str | None = None) -> None:
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        cache_dir: str | None = None,
+        min_similarity: float = DEFAULT_MIN_SIMILARITY,
+    ) -> None:
         self._model_name = model
         self._cache_dir = cache_dir
+        self._min_similarity = min_similarity
         self._model: TextEmbedding | None = None
 
     @property
     def name(self) -> str:
         return self._model_name
+
+    @property
+    def min_similarity(self) -> float:
+        return self._min_similarity
 
     def _load(self) -> TextEmbedding:
         if self._model is None:
@@ -68,6 +89,7 @@ class HashEmbedder:
     """Words hashed into DIMENSIONS buckets, L2-normalised. Deterministic and offline."""
 
     name = "hash-bow-384"
+    min_similarity = 0.2  # word overlap: unrelated texts share almost no buckets
 
     def _vector(self, text: str) -> list[float]:
         vector = [0.0] * DIMENSIONS
@@ -87,8 +109,10 @@ class HashEmbedder:
         return self._vector(text)
 
 
-def make_embedder(model: str, cache_dir: str | None = None) -> Embedder:
+def make_embedder(
+    model: str, cache_dir: str | None = None, min_similarity: float | None = None
+) -> Embedder:
     """`hash` gives the offline HashEmbedder; any other name is a fastembed model."""
     if model == "hash":
         return HashEmbedder()
-    return FastEmbedder(model, cache_dir)
+    return FastEmbedder(model, cache_dir, min_similarity or DEFAULT_MIN_SIMILARITY)

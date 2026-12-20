@@ -5,6 +5,11 @@ HNSW index) and by Postgres full-text rank (GIN index), and the two lists are me
 reciprocal rank fusion (RRF): score = sum of 1 / (RRF_K + rank) over the lists a passage is in.
 Embeddings find passages that say the same thing in other words; full text finds exact terms
 such as "Norwegian outage" or "Gate terminal" that small embedding models blur.
+
+A passage must be relevant on at least one count: its cosine similarity to the query is at
+least the embedder's `min_similarity`, or it matches the query's words. Without that floor a
+query with no answer in the corpus ("Troll outage") would still return its nearest neighbours,
+and the agent would be handed unrelated passages to cite instead of "nothing found".
 """
 
 from __future__ import annotations
@@ -87,6 +92,7 @@ by_vector AS (
     SELECT c.source_url, c.chunk_no,
            row_number() OVER (ORDER BY c.embedding <=> %(vector)s::vector) AS rank
     FROM report_chunks c JOIN docs USING (source_url)
+    WHERE c.embedding <=> %(vector)s::vector <= %(max_distance)s
     ORDER BY c.embedding <=> %(vector)s::vector
     LIMIT {CANDIDATES}
 ),
@@ -124,8 +130,10 @@ def search(
     end: date,
     publisher: str | None = None,
     limit: int = 6,
+    min_similarity: float = 0.0,
 ) -> list[Hit]:
-    """The best `limit` passages for the query among documents published in [start, end]."""
+    """The best `limit` passages for the query among documents published in [start, end] that
+    match its words or have at least `min_similarity` cosine similarity to it."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             _SEARCH.encode(),
@@ -137,6 +145,7 @@ def search(
                 "vector": vector_literal(query_vector),
                 "query": query,
                 "limit": limit,
+                "max_distance": 1.0 - min_similarity,
             },
         )
         return [Hit(**row) for row in cur.fetchall()]

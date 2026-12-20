@@ -136,6 +136,46 @@ def parse_iso_date(value: str | None) -> date | None:
         return None
 
 
+DATE_SEARCH_CHARS: Final = 400  # a page's own date is near its top, under the headline
+_MONTH_NAMES: Final = {
+    m: i
+    for i, names in enumerate(
+        [("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"),
+         ("may",), ("jun", "june"), ("jul", "july"), ("aug", "august"),
+         ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
+         ("dec", "december")],
+        start=1,
+    )
+    for m in names
+}  # fmt: skip
+_TEXT_DATES: Final = (
+    # 7.7.2026 or 07/07/2026 (day first, as European sites write it)
+    (re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b"), ("d", "m", "y")),
+    # 9 April 2026
+    (re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(20\d{2})\b"), ("d", "mon", "y")),
+    # April 9, 2026
+    (re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(20\d{2})\b"), ("mon", "d", "y")),
+)
+
+
+def date_in_text(text: str) -> date | None:
+    """The first date written out in the text, e.g. '7.7.2026', '9 April 2026' or
+    'April 9, 2026'. Used only on the top of a page, where its own date is printed."""
+    found: list[tuple[int, date]] = []
+    for pattern, order in _TEXT_DATES:
+        for match in pattern.finditer(text):
+            parts = dict(zip(order, match.groups(), strict=True))
+            month = _MONTH_NAMES.get(parts["mon"].lower()) if "mon" in parts else int(parts["m"])
+            if month is None:
+                continue
+            try:
+                found.append((match.start(), date(int(parts["y"]), month, int(parts["d"]))))
+            except ValueError:
+                continue
+            break
+    return min(found)[1] if found else None
+
+
 def date_from_url(url: str) -> date | None:
     """A /YYYY/MM/DD/ date in the URL path, as in ENTSO-E and WordPress news links."""
     match = _URL_DATE.search(urlparse(url).path)
@@ -234,17 +274,42 @@ class _HtmlText(HTMLParser):
             self.main_parts.append(text)
 
 
+_BOILERPLATE: Final = (
+    "for media enquiries",
+    "media contact",
+    "press contact",
+    "share this",
+    "about entso-e",
+    "about entsog",
+    "about acer",
+    "about gie",
+    "follow us",
+    "subscribe to",
+)
+
+
+def drop_boilerplate_tail(body: Sequence[str]) -> list[str]:
+    """Cut a press release at its closing boilerplate ('For media enquiries', 'About ENTSO-E',
+    'Share this article'), if that starts in the second half of the page."""
+    for i, paragraph in enumerate(body):
+        if i >= len(body) / 2 and paragraph.lower().startswith(_BOILERPLATE):
+            return list(body[:i])
+    return list(body)
+
+
 def extract_html(content: bytes) -> Extracted:
     parser = _HtmlText()
     parser.feed(content.decode("utf-8", errors="replace"))
     parser.close()
     main = paragraphs("".join(parser.main_parts))
     body = main if len(" ".join(main)) >= MIN_TEXT_CHARS else paragraphs("".join(parser.all_parts))
+    body = drop_boilerplate_tail(body)
     title = parser.meta.get("og:title") or _clean(" ".join(parser.title_parts)) or None
     published = next(
         (d for key in _DATE_META if (d := parse_iso_date(parser.meta.get(key))) is not None),
         None,
     ) or next((d for v in parser.time_values if (d := parse_iso_date(v)) is not None), None)
+    published = published or date_in_text(" ".join(body)[:DATE_SEARCH_CHARS])
     return Extracted("html", ["\n\n".join(body)], title=title, published_on=published)
 
 
@@ -257,14 +322,15 @@ def extract_pdf(content: bytes) -> Extracted:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(content))
-    pages = []
+    raw_pages = []
     notes = []
     for number, page in enumerate(reader.pages, start=1):
         try:
-            pages.append(pdf_page_text(page.extract_text() or ""))
+            raw_pages.append(page.extract_text() or "")
         except Exception as exc:  # one bad page should not lose the report
-            pages.append("")
+            raw_pages.append("")
             notes.append(f"page {number}: text extraction failed ({exc})")
+    pages = [pdf_page_text(raw) for raw in drop_running_lines(raw_pages)]
     meta = reader.metadata
     title = _clean(meta.title) if meta is not None and meta.title else None
     created = meta.creation_date if meta is not None else None
@@ -275,6 +341,40 @@ def extract_pdf(content: bytes) -> Extracted:
         published_on=created.date() if created is not None else None,
         notes=notes,
     )
+
+
+def _line_key(line: str) -> str:
+    """A line with its digits masked, so 'Page 3 of 56' and 'Page 4 of 56' compare equal."""
+    return re.sub(r"\d+", "#", _clean(line)).lower()
+
+
+EDGE_LINES: Final = 3  # running headers and footers sit in a page's first or last lines
+
+
+def _edges(raw: str) -> list[tuple[int, str]]:
+    lines = [(i, ln) for i, ln in enumerate(raw.splitlines()) if ln.strip()]
+    if len(lines) <= 2 * EDGE_LINES:
+        return lines
+    return lines[:EDGE_LINES] + lines[-EDGE_LINES:]
+
+
+def drop_running_lines(raw_pages: Sequence[str], share: float = 0.5) -> list[str]:
+    """Remove running headers and footers: lines among a page's first or last few that recur
+    (digits masked) on at least `share` of the pages of a PDF with 4 or more pages, such as
+    'Winter Supply Outlook 2025/26 / Page 32 of 56', and bare page numbers. Without this every
+    passage would start with the same header."""
+    if len(raw_pages) < 4:
+        return list(raw_pages)
+    counts: dict[str, int] = {}
+    for raw in raw_pages:
+        for key in {_line_key(ln) for _, ln in _edges(raw)}:
+            counts[key] = counts.get(key, 0) + 1
+    running = {k for k, n in counts.items() if n >= share * len(raw_pages)} | {"#"}
+    out = []
+    for raw in raw_pages:
+        drop = {i for i, ln in _edges(raw) if _line_key(ln) in running}
+        out.append("\n".join(ln for i, ln in enumerate(raw.splitlines()) if i not in drop))
+    return out
 
 
 def pdf_page_text(raw: str) -> str:
@@ -290,8 +390,11 @@ def pdf_page_text(raw: str) -> str:
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff]")  # symbol-font bullets and arrows in PDFs
+
+
 def _clean(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", _PRIVATE_USE.sub(" ", text)).strip()
 
 
 def paragraphs(text: str) -> list[str]:
@@ -335,8 +438,22 @@ def chunk_pages(pages: Sequence[str], content_type: ContentType) -> list[tuple[i
     out: list[tuple[int | None, str]] = []
     for number, page in enumerate(pages, start=1):
         for passage in chunk_text(page):
-            out.append((number if content_type == "pdf" else None, passage))
+            if is_prose(passage):
+                out.append((number if content_type == "pdf" else None, passage))
     return out
+
+
+MIN_PASSAGE_WORDS: Final = 20
+_WORD_TOKEN: Final = re.compile("[(\"']?[A-Za-z][A-Za-z'\u2019-]*[.,;:!?)\"']*")
+
+
+def is_prose(passage: str) -> bool:
+    """False for passages that are not sentences: tables of contents (dot leaders and page
+    numbers), chart axes, back covers with a few links. They match no question well, so a
+    search with no good answer would return them as noise."""
+    tokens = passage.split()
+    words = [t for t in tokens if _WORD_TOKEN.fullmatch(t)]
+    return len(words) >= MIN_PASSAGE_WORDS and len(words) >= 0.6 * len(tokens)
 
 
 def sha256(text: str) -> str:

@@ -634,7 +634,11 @@ def _main_reports(args: argparse.Namespace, settings: Settings) -> int:
             return 2
     else:
         sources = reports.load_catalogue()
-    embedder = make_embedder(settings.embedding_model, settings.embedding_cache)
+    embedder = make_embedder(
+        settings.embedding_model,
+        settings.embedding_cache,
+        settings.report_min_similarity,
+    )
     conn = None if args.dry_run else postgres.connect(settings.database_url)
     try:
 
