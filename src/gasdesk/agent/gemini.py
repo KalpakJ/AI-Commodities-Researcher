@@ -6,8 +6,9 @@ exponential backoff by the SDK. Tests never construct this class; they use a scr
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
-from typing import Final
+from typing import Any, Final
 
 from google import genai
 from google.genai import types
@@ -18,6 +19,33 @@ RETRY: Final = types.HttpRetryOptions(attempts=5, initial_delay=2.0, max_delay=6
 
 class GeminiError(RuntimeError):
     """The model returned no usable reply (blocked, empty, or out of retries)."""
+
+
+def first_line(text: str, limit: int = 200) -> str:
+    """The first sentence of an API message on one line: Google's 429 text runs to many lines."""
+    flat = re.sub(r"\s+", " ", text).strip()
+    sentence = re.split(r"(?<=[.!?]) ", flat, maxsplit=1)[0]
+    return sentence if len(sentence) <= limit else sentence[: limit - 3] + "..."
+
+
+def describe_api_error(code: int | None, message: str | None, details: Any = None) -> str:
+    """A one-line, readable message for a Gemini API error."""
+    said = first_line(message or "")
+    if code == 429:
+        if "PerDay" in f"{message} {details}":
+            return (
+                "Gemini free-tier daily quota used up (429). The free tier allows a fixed "
+                "number of requests per model per day, and each question takes several. "
+                "It resets at midnight Pacific time (09:00 CET); try again then, or set "
+                f"GASDESK_GEMINI_MODEL to another model. Google said: {said}"
+            )
+        return (
+            "Gemini free-tier rate limit hit (429), still failing after retries. The free tier "
+            "caps requests per minute and per day for each model; the daily cap resets at "
+            "midnight Pacific time (09:00 CET). Wait a minute and try again, or set "
+            f"GASDESK_GEMINI_MODEL to another model. Google said: {said}"
+        )
+    return f"Gemini API error {code}: {said}"
 
 
 class GeminiModel:
@@ -41,7 +69,7 @@ class GeminiModel:
                 model=self.model, contents=list(contents), config=config
             )
         except genai.errors.APIError as exc:
-            raise GeminiError(f"Gemini API error {exc.code}: {exc.message}") from exc
+            raise GeminiError(describe_api_error(exc.code, exc.message, exc.details)) from exc
         if not response.candidates or response.candidates[0].content is None:
             reason = response.prompt_feedback.block_reason if response.prompt_feedback else None
             raise GeminiError(f"Gemini returned no reply (block reason: {reason})")
