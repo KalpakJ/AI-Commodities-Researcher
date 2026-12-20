@@ -94,7 +94,7 @@ def test_cited_answer(backends: server.Backends) -> None:
     offered = gather_config.tools[0]
     assert isinstance(offered, types.Tool)
     declared = offered.function_declarations or []
-    assert len(declared) == 6
+    assert len(declared) == 7
     assert "18 December 2026" in str(gather_config.system_instruction)
 
 
@@ -182,6 +182,7 @@ TOOL_NAMES = {
     "get_weather",
     "get_flows",
     "get_prices",
+    "search_reports",
 }
 
 

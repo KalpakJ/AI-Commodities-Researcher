@@ -150,3 +150,64 @@ def test_unsupported_percentage_is_still_caught() -> None:
     r.add_result(TTF_WEEK)
     issues = citations.check("TTF rallied 9% this week [S1].", r)
     assert "9 not found" in issues[0]
+
+
+REPORTS = {
+    "data": [
+        {
+            "publisher": "ACER",
+            "title": "LNG imports",
+            "published_on": "2026-10-27",
+            "page": None,
+            "text": "The EU will need 15% more LNG to reach the 90% target; storage ended at 34%.",
+            "url": "https://acer.test/lng",
+        },
+        {
+            "publisher": "ENTSOG",
+            "title": "Winter Supply Outlook",
+            "published_on": "2026-10-08",
+            "page": 4,
+            "text": "A cold winter could leave a shortfall of up to 1,234.5 GWh/d.",
+            "url": "https://entsog.test/wso.pdf",
+        },
+    ],
+    "source": [
+        {
+            "dataset": "ACER: LNG imports",
+            "first_date": "2026-10-27",
+            "last_date": "2026-10-27",
+            "url": "https://acer.test/lng",
+        },
+        {
+            "dataset": "ENTSOG: Winter Supply Outlook",
+            "first_date": "2026-10-08",
+            "last_date": "2026-10-08",
+            "url": "https://entsog.test/wso.pdf",
+        },
+    ],
+}
+
+
+def test_figures_quoted_from_a_report_pass_with_its_source() -> None:
+    r = Registry()
+    r.add_result(REPORTS)
+    answer = (
+        "ACER said on 27 Oct 2026 that the EU needs 15% more LNG to reach 90% [S1]. "
+        "ENTSOG warned of a shortfall of up to 1,234.5 GWh/d in a cold winter [S2]."
+    )
+    assert citations.check(answer, r) == []
+    assert r.sources["S1"].label() == "ACER: LNG imports, 2026-10-27"
+
+
+def test_a_report_figure_cited_to_another_report_fails() -> None:
+    r = Registry()
+    r.add_result(REPORTS)
+    [issue] = citations.check("ENTSOG says storage ended the winter at 34% full [S2].", r)
+    assert "34" in issue
+    assert "S2" in issue
+
+
+def test_a_figure_in_no_passage_fails() -> None:
+    r = Registry()
+    r.add_result(REPORTS)
+    assert citations.check("ACER expects 20% more LNG imports [S1].", r)

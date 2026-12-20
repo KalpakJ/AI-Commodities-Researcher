@@ -33,6 +33,7 @@ from gasdesk.mcp_server.tools import (
     AdjacentKind,
     FlowPoint,
     LngPoint,
+    Passage,
     PricePoint,
     PriceSeries,
     StoragePoint,
@@ -43,10 +44,12 @@ from gasdesk.mcp_server.tools import (
 )
 from gasdesk.store import postgres
 from gasdesk.store.arctic import TimeSeriesStore
+from gasdesk.store.embeddings import Embedder, make_embedder
 
 INSTRUCTIONS: Final = (
     "Public European natural gas fundamentals: storage, LNG send-out, weather (HDD), pipeline "
-    "flows and prices. Every result has `data` and `source`. Quote a number only with its "
+    "flows and prices, plus search over GIE, ACER, ENTSOG and ENTSO-E reports and news. Every "
+    "result has `data` and `source`. Quote a number only with its "
     "citation (dataset, dates, URL) from `source`. If a tool returns an error, say the data is "
     "not available rather than estimating. Energy is in TWh, prices in EUR/MWh, dates are gas "
     "days (06:00 to 06:00 CET) unless a field says otherwise."
@@ -73,6 +76,7 @@ class Backends:
     connect: Callable[[], AbstractContextManager[tools.Conn]]
     store: Callable[[], TimeSeriesStore]
     today: Callable[[], date]
+    embedder: Callable[[], Embedder] | None = None  # report search; None: not configured
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Backends:
@@ -82,7 +86,14 @@ class Backends:
                 yield conn
 
         store = functools.cache(lambda: TimeSeriesStore(settings.arctic_uri))
-        return cls(connect=connect, store=store, today=lambda: utc_now().date())
+        embedder = functools.cache(
+            lambda: make_embedder(
+                settings.embedding_model,
+                settings.embedding_cache,
+                settings.report_min_similarity,
+            )
+        )
+        return cls(connect=connect, store=store, today=lambda: utc_now().date(), embedder=embedder)
 
 
 def _run[T](call: Callable[[], T]) -> T:
@@ -184,6 +195,48 @@ def build_server(backends: Backends) -> MCPServer:
         Yahoo Finance's continuous front-month series, so it jumps when the contract rolls."""
         return _run(
             lambda: tools.get_prices(backends.store(), series, start, end, today=backends.today())
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    def search_reports(
+        query: Annotated[
+            str,
+            Field(
+                description="What to look for, in plain words, e.g. 'Norwegian outage' or "
+                "'LNG imports needed to refill storage'."
+            ),
+        ],
+        published_from: Annotated[
+            date | None,
+            Field(description="Only reports published on or after this day. Default: all."),
+        ] = None,
+        published_to: Annotated[
+            date | None,
+            Field(description="Only reports published on or before this day. Default: today."),
+        ] = None,
+        publisher: Annotated[
+            str | None, Field(description="Only this publisher: GIE, ACER, ENTSOG or ENTSO-E.")
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=tools.MAX_PASSAGES)] = 6,
+    ) -> ToolResult[Passage]:
+        """Search GIE, ACER, ENTSOG and ENTSO-E reports and news for passages on a topic:
+        causes of a move, outages, policy, supply outlooks. Each passage has its document,
+        publication date and URL; cite them like data. Reports explain; the data tools measure."""
+        if backends.embedder is None:
+            raise ToolError("report search is not configured on this server")
+        embedder = backends.embedder
+
+        return with_conn(
+            lambda c: tools.search_reports(
+                c,
+                embedder(),
+                query,
+                published_from,
+                published_to,
+                publisher,
+                limit,
+                today=backends.today(),
+            )
         )
 
     return server

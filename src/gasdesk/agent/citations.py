@@ -12,6 +12,11 @@ The model sees the ids next to the data and must put them after each number, e.g
   or latest values of the same field also counts, so "send-out is 4.0% below last winter
   (328.5 vs 342.2 TWh) [S1, S2]" passes when S1 and S2 are the two seasons.
 
+Report passages (`search_reports`) carry their text: a figure quoted from a passage's `text`
+passes when the sentence cites that passage's document. When a result's rows have a `url`, each
+source is grounded only in the rows with its URL, so a figure from one report cannot be cited
+to another.
+
 Dates, years and spans such as "5-year" or "30 days" are not treated as figures. The check guards
 against invented or uncited numbers; it does not prove an answer right (the eval suite does that).
 """
@@ -76,10 +81,13 @@ class Registry:
         """Register a tool result's sources and numbers. Returns the result with an `id` on
         each source, ready to send to the model."""
         rows = result.get("data", [])
-        values = grounding_values(rows)
-        summary = summaries(rows)
+        urls = {row.get("url") for row in rows if isinstance(row, Mapping)}
         cited = []
         for citation in result.get("source", []):
+            own = [r for r in rows if r.get("url") == citation["url"]]
+            rows_for = own if citation["url"] in urls else rows
+            values = grounding_values(rows_for) | text_values(rows_for)
+            summary = summaries(rows_for)
             source_id = self._id_for(citation)
             self.numbers.setdefault(source_id, set()).update(values)
             kept = self.summaries.setdefault(source_id, {})
@@ -145,6 +153,20 @@ def grounding_values(rows: Iterable[Mapping[str, Any]]) -> set[float]:
         for a, b in [*pairwise(column), *((v, last) for v in column[:-1])]:
             values.add(b - a)
             values.update(pct_change(a, b))
+    return values
+
+
+TEXT_FIELDS: Final = ("text",)
+
+
+def text_values(rows: Iterable[Mapping[str, Any]]) -> set[float]:
+    """The figures written in the rows' text fields (report passages), as numbers."""
+    values: set[float] = set()
+    for row in rows:
+        for name in TEXT_FIELDS:
+            text = row.get(name)
+            if isinstance(text, str):
+                values.update(float(f.lstrip("+").replace(",", "")) for f in figures(text))
     return values
 
 

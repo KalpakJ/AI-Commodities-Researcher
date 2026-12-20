@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "get_weather",
     "get_flows",
     "get_prices",
+    "search_reports",
 }
 
 
@@ -117,3 +118,23 @@ def test_cli_call_and_tools(
     assert "Postgres store is unavailable" in capsys.readouterr().err
 
     assert cli.main(["mcp", "call"]) == 2
+
+
+def test_search_reports_without_an_embedder_says_so(backends: server.Backends) -> None:
+    ok, text = call(backends, "search_reports", {"query": "LNG"})
+    assert not ok
+    assert "not configured" in text
+
+
+def test_search_reports_with_postgres_down_says_so(backends: server.Backends) -> None:
+    from gasdesk.store.embeddings import HashEmbedder
+
+    with_embedder = server.Backends(
+        connect=backends.connect,
+        store=backends.store,
+        today=backends.today,
+        embedder=HashEmbedder,
+    )
+    ok, text = call(with_embedder, "search_reports", {"query": "LNG", "limit": 3})
+    assert not ok
+    assert "Postgres store is unavailable" in text

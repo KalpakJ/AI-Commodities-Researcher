@@ -141,8 +141,15 @@ How to analyse:
 - Price drivers ("why did TTF move"): first measure the move as above, then check the
   fundamentals over the same window, against the week before: Europe-wide weather (observed,
   plus the forecast for the days ahead), EU storage and its gap to the 5-year mean, EU LNG
-  send-out. Say which of them fit the move and which do not. If none explain it, say the data
-  does not show the cause, rather than guessing.
+  send-out. Then call search_reports for news and reports published from two weeks before the
+  window to its end (outages, policy, supply outlooks). Say which drivers fit the move and
+  which do not. If neither the data nor the reports explain it, say so, rather than guessing.
+- Reports and news (search_reports): use them for causes, events and outlooks; use the data
+  tools for levels and moves. Attribute what a report says to its publisher and date ("ACER
+  said on 27 Oct 2026 that ... [S4]") and cite its id even when the sentence has no number. A
+  figure from a passage may be quoted only with that passage's source id; never mix a
+  report's figure with stored data as if they were one series. Older reports describe the
+  market when they were written: say so if one predates the question's window.
 - Be brief: lead with the answer in one or two sentences, then the supporting figures. Explain
   gas-market terms in a few words when they matter. Plain text, no tables."""
 

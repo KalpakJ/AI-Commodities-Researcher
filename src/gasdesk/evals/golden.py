@@ -6,6 +6,10 @@ Analysis questions compare two lookups: `expected` against `baseline`, as a % ch
 difference (e.g. this winter's LNG send-out total against last winter's over the same dates).
 `required_calls` lists tool calls a good answer must make, such as weather for every country
 on a Europe-wide question; the scorer checks them against the agent's tool calls.
+
+Report questions ("what did ACER say about ...") have no number to look up: `expected_document`
+is the URL of the report the answer must cite (from `ingest/report_sources.json`). A question
+with neither `expected` nor `expected_document` must be refused: the data is not available.
 """
 
 from __future__ import annotations
@@ -47,8 +51,9 @@ class GoldenQuestion(BaseModel):
 
     id: str
     question: str
-    expected: Lookup | None  # None means the agent must say the data is not available
+    expected: Lookup | None  # None (and no expected_document): must say data is not available
     expected_source: str
+    expected_document: str | None = None  # a report URL the answer must cite
     tolerance_pct: float = 1.0
     baseline: Lookup | None = None  # compare `expected` with this
     compare: Literal["pct_change", "difference"] | None = None
@@ -60,7 +65,13 @@ class GoldenQuestion(BaseModel):
             raise ValueError("set baseline and compare together")
         if self.baseline is not None and self.expected is None:
             raise ValueError("a comparison needs an expected lookup")
+        if self.expected_document is not None and self.expected is not None:
+            raise ValueError("a report question cites a document, not a stored number")
         return self
+
+    @property
+    def expects_refusal(self) -> bool:
+        return self.expected is None and self.expected_document is None
 
 
 def load() -> list[GoldenQuestion]:

@@ -10,7 +10,7 @@ from mcp.types import Tool
 from pydantic import ValidationError
 
 from gasdesk.evals import golden
-from gasdesk.ingest import openmeteo
+from gasdesk.ingest import openmeteo, reports
 from gasdesk.mcp_server import server
 from gasdesk.store.postgres import schema_sql
 from tests.test_ingest_prices import run as run_prices
@@ -112,3 +112,35 @@ def test_at_least_three_questions_per_source() -> None:
             "EIA RNGWHHD",
         )
     ), counts
+
+
+def test_report_questions_cite_catalogued_documents() -> None:
+    catalogue = {str(s.url): s.publisher for s in reports.load_catalogue()}
+    report_questions = [q for q in golden.load() if q.expected_document is not None]
+    assert len(report_questions) >= 3
+    for q in report_questions:
+        assert q.expected_document in catalogue, q.id
+        assert catalogue[q.expected_document] == q.expected_source, q.id
+        assert any(c.tool == "search_reports" for c in q.required_calls), q.id
+    assert any(
+        q.expects_refusal and q.required_calls[0].tool == "search_reports"
+        for q in golden.load()
+        if q.required_calls
+    )
+
+
+def test_a_report_question_has_no_stored_number() -> None:
+    lookup = golden.Lookup(table="lng_daily", column="send_out_twh", where={})
+    with pytest.raises(ValidationError, match="cites a document"):
+        golden.GoldenQuestion(
+            id="x",
+            question="?",
+            expected=lookup,
+            expected_source="ACER",
+            expected_document="https://acer.test",
+        )
+
+
+def test_why_question_searches_the_news() -> None:
+    (q,) = [q for q in golden.load() if q.id == "price-ttf-week-on-week"]
+    assert any(c.tool == "search_reports" for c in q.required_calls)

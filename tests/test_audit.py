@@ -1,6 +1,3 @@
-import os
-import uuid
-from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -131,22 +128,6 @@ def test_quality_cli_arctic_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(cli, "Settings", lambda: Settings(_env_file=None, arctic_uri=uri))
     # An empty store has nothing to audit, so nothing fails.
     assert cli.main(["quality", "--no-postgres"]) == 0
-
-
-@pytest.fixture
-def conn() -> Iterator[psycopg.Connection[tuple[object, ...]]]:
-    url = os.environ.get("GASDESK_TEST_DATABASE_URL") or Settings().database_url
-    schema = f"test_{uuid.uuid4().hex[:12]}"
-    with postgres.connect(url) as c:
-        c.execute(f"CREATE SCHEMA {schema}".encode())
-        c.execute(f"SET search_path TO {schema}".encode())
-        try:
-            postgres.apply_schema(c)
-            yield c
-        finally:
-            c.rollback()
-            c.execute(f"DROP SCHEMA {schema} CASCADE".encode())
-            c.commit()
 
 
 @pytest.mark.integration

@@ -75,5 +75,45 @@
   {"id": "lng-eu-winter-to-date", "question": "As of gas day 18 December 2026, how does EU LNG send-out so far this winter compare with last winter?", "expected": {"table": "lng_daily", "column": "send_out_twh", "aggregate": "sum", "where": {"country_code": "EU", "gas_day_from": "2026-10-01", "gas_day_to": "2026-12-18"}}, "baseline": {"table": "lng_daily", "column": "send_out_twh", "aggregate": "sum", "where": {"country_code": "EU", "gas_day_from": "2025-10-01", "gas_day_to": "2025-12-18"}}, "compare": "pct_change", "required_calls": [{"tool": "get_lng", "arguments": {"country": "EU"}}], "expected_source": "GIE ALSI"},
   {"id": "lng-eu-december-average", "question": "Was EU LNG send-out higher or lower in December 2026 to the 18th than in the same days of December 2025, on a daily average?", "expected": {"table": "lng_daily", "column": "send_out_twh", "aggregate": "mean", "where": {"country_code": "EU", "gas_day_from": "2026-12-01", "gas_day_to": "2026-12-18"}}, "baseline": {"table": "lng_daily", "column": "send_out_twh", "aggregate": "mean", "where": {"country_code": "EU", "gas_day_from": "2025-12-01", "gas_day_to": "2025-12-18"}}, "compare": "pct_change", "required_calls": [{"tool": "get_lng", "arguments": {"country": "EU"}}], "expected_source": "GIE ALSI"},
   {"id": "storage-eu-withdrawal-vs-last-year", "question": "How much more or less gas has the EU withdrawn from storage from 1 November to 18 December 2026 than over the same dates of 2025?", "expected": {"table": "storage_daily", "column": "net_withdrawal_twh", "aggregate": "sum", "where": {"country_code": "EU", "gas_day_from": "2026-11-01", "gas_day_to": "2026-12-18"}}, "baseline": {"table": "storage_daily", "column": "net_withdrawal_twh", "aggregate": "sum", "where": {"country_code": "EU", "gas_day_from": "2025-11-01", "gas_day_to": "2025-12-18"}}, "compare": "difference", "required_calls": [{"tool": "get_storage", "arguments": {"country": "EU"}}], "expected_source": "GIE AGSI+"},
-  {"id": "price-ttf-week-on-week", "question": "Why did TTF move in the week to Friday 18 December 2026?", "expected": {"store": "arctic", "table": "prices/ttf_front_month", "column": "price_eur_per_mwh", "where": {"date_utc": "2026-12-18"}}, "baseline": {"store": "arctic", "table": "prices/ttf_front_month", "column": "price_eur_per_mwh", "where": {"date_utc": "2026-12-11"}}, "compare": "pct_change", "required_calls": [{"tool": "get_prices", "arguments": {"series": "ttf"}}, {"tool": "get_weather", "arguments": {"country": "DE"}}, {"tool": "get_weather", "arguments": {"country": "FR"}}, {"tool": "get_weather", "arguments": {"country": "IT"}}, {"tool": "get_weather", "arguments": {"country": "NL"}}, {"tool": "get_weather", "arguments": {"country": "GB"}}, {"tool": "get_storage_vs_five_year", "arguments": {"country": "EU"}}, {"tool": "get_lng", "arguments": {"country": "EU"}}], "expected_source": "Yahoo Finance TTF=F"}
+  {"id": "price-ttf-week-on-week", "question": "Why did TTF move in the week to Friday 18 December 2026?", "expected": {"store": "arctic", "table": "prices/ttf_front_month", "column": "price_eur_per_mwh", "where": {"date_utc": "2026-12-18"}}, "baseline": {"store": "arctic", "table": "prices/ttf_front_month", "column": "price_eur_per_mwh", "where": {"date_utc": "2026-12-11"}}, "compare": "pct_change", "required_calls": [{"tool": "get_prices", "arguments": {"series": "ttf"}}, {"tool": "get_weather", "arguments": {"country": "DE"}}, {"tool": "get_weather", "arguments": {"country": "FR"}}, {"tool": "get_weather", "arguments": {"country": "IT"}}, {"tool": "get_weather", "arguments": {"country": "NL"}}, {"tool": "get_weather", "arguments": {"country": "GB"}}, {"tool": "get_storage_vs_five_year", "arguments": {"country": "EU"}}, {"tool": "get_lng", "arguments": {"country": "EU"}},
+      {"tool": "search_reports"}], "expected_source": "Yahoo Finance TTF=F"},
+  {
+    "id": "report-acer-lng-refill",
+    "question": "What did ACER say about the LNG imports the EU needs to refill its gas storage?",
+    "expected": null,
+    "expected_document": "https://acer.europa.eu/news/eu-will-need-higher-lng-imports-refill-gas-storage-ahead-winter",
+    "required_calls": [{"tool": "search_reports"}],
+    "expected_source": "ACER"
+  },
+  {
+    "id": "report-entsog-winter-outlook",
+    "question": "According to ENTSOG's Winter Supply Outlook 2025/26, could the EU gas system meet demand in a cold winter?",
+    "expected": null,
+    "expected_document": "https://www.entsog.eu/sites/default/files/2025-10/ENTSOG%20Winter%20Supply%20Outlook%202025_26%20-%20With%20Summer%202026%20overview_0.pdf",
+    "required_calls": [{"tool": "search_reports", "arguments": {"publisher": "ENTSOG"}}],
+    "expected_source": "ENTSOG"
+  },
+  {
+    "id": "report-entsoe-winter-2026",
+    "question": "What risks did ENTSO-E's Winter Outlook 2026-2027 find for this winter?",
+    "expected": null,
+    "expected_document": "https://www.entsoe.eu/news/2026/11/13/entso-e-winter-outlook-2026-2027-europe-is-prepared-some-risks-remain-in-specific-areas/",
+    "required_calls": [{"tool": "search_reports"}],
+    "expected_source": "ENTSO-E"
+  },
+  {
+    "id": "report-gie-storage-signals",
+    "question": "What did GIE say about market signals for refilling gas storage before winter?",
+    "expected": null,
+    "expected_document": "https://www.gie.eu/press/europes-gas-security-of-supply-challenge-weak-market-signals-and-global-dynamics-raise-the-stakes-for-winter-readiness/",
+    "required_calls": [{"tool": "search_reports"}],
+    "expected_source": "GIE"
+  },
+  {
+    "id": "report-missing-iea",
+    "question": "What did the IEA's Gas Market Report for Q1 2027 say about European demand?",
+    "expected": null,
+    "required_calls": [{"tool": "search_reports"}],
+    "expected_source": "reports"
+  }
 ]

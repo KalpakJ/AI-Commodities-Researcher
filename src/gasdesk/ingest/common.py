@@ -42,6 +42,36 @@ def parse_number(value: Any) -> float | None:
     return float(text)
 
 
+def get_response(
+    client: httpx.Client,
+    url: str,
+    *,
+    params: Mapping[str, str | int] | None = None,
+    headers: Mapping[str, str] | None = None,
+    max_attempts: int = 5,
+    backoff_seconds: float = 2.0,
+    sleep: Callable[[float], None] = time.sleep,
+) -> httpx.Response:
+    """GET a URL, retrying rate limits (429), 5xx errors and network errors. Raises on any
+    other error status."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = client.get(url, params=params, headers=headers)
+        except httpx.TransportError as exc:
+            if attempt == max_attempts:
+                raise
+            log.warning("GET %s failed (%s), retry %d/%d", url, exc, attempt, max_attempts)
+        else:
+            if response.status_code not in RETRY_STATUS or attempt == max_attempts:
+                response.raise_for_status()
+                return response
+            log.warning(
+                "GET %s returned %d, retry %d/%d", url, response.status_code, attempt, max_attempts
+            )
+        sleep(backoff_seconds * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def get_json(
     client: httpx.Client,
     url: str,
@@ -53,19 +83,13 @@ def get_json(
     sleep: Callable[[float], None] = time.sleep,
 ) -> Any:
     """GET a JSON document, retrying rate limits (429), 5xx errors and network errors."""
-    for attempt in range(1, max_attempts + 1):
-        try:
-            response = client.get(url, params=params, headers=headers)
-        except httpx.TransportError as exc:
-            if attempt == max_attempts:
-                raise
-            log.warning("GET %s failed (%s), retry %d/%d", url, exc, attempt, max_attempts)
-        else:
-            if response.status_code not in RETRY_STATUS or attempt == max_attempts:
-                response.raise_for_status()
-                return response.json()
-            log.warning(
-                "GET %s returned %d, retry %d/%d", url, response.status_code, attempt, max_attempts
-            )
-        sleep(backoff_seconds * 2 ** (attempt - 1))
-    raise AssertionError("unreachable")  # pragma: no cover
+    response = get_response(
+        client,
+        url,
+        params=params,
+        headers=headers,
+        max_attempts=max_attempts,
+        backoff_seconds=backoff_seconds,
+        sleep=sleep,
+    )
+    return response.json()

@@ -33,7 +33,7 @@ def conn() -> Iterator[psycopg.Connection[tuple[object, ...]]]:
     schema = f"test_{uuid.uuid4().hex[:12]}"
     with postgres.connect(url) as c:
         c.execute(f"CREATE SCHEMA {schema}".encode())
-        c.execute(f"SET search_path TO {schema}".encode())
+        c.execute(f"SET search_path TO {schema}, public".encode())  # pgvector is in public
         try:
             postgres.apply_schema(c)
             yield c
