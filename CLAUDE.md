@@ -10,6 +10,8 @@ Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `
 - `agent/`: Gemini agent loop (Google Gemini API, free tier), morning-note generator
 - `evals/`: golden questions + scorers (numeric accuracy, citation correctness, refusal on missing data)
 - `models/`: storage-injection model (HDD + LNG sendout), backtests
+- `pipeline/`: Dagster assets (one per source + quality audit), daily job and schedule (`tasks.py` holds the Dagster-free logic)
+- `dashboard/`: Streamlit pages; maths in plain modules (`storage.py`), UI in `app.py`
 
 ## Rules
 - Every figure in an agent answer must trace to a tool result with a source. No source, no number.

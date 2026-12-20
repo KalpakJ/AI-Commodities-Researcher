@@ -72,3 +72,29 @@ agent was wrong.
 
 **Rewritten by hand**
 - (fill in)
+
+## Day 4 (Tue 23 Dec 2026): daily schedule and storage chart
+
+**Delegated to Claude Code**
+- `pipeline/`: Dagster assets for storage, LNG, weather, flows and prices, plus a quality-audit
+  asset that runs after them; a daily job at 20:00 Brussels time with retries (exponential
+  backoff) and Dagster's run history as the run log. The step logic lives in `tasks.py`, free of
+  Dagster, and reuses the CLI's ingest functions.
+- `dashboard/`: Streamlit page charting storage fill against the previous 5 years' min, max and
+  average, with last year and a cited headline figure
+- Tests for the schedule, retry policy, asset graph and seasonal-range maths
+
+**Decisions**
+- Each run re-fetches a trailing window (10 to 14 days) rather than only yesterday, so GIE and
+  ENTSOG revisions and missed runs are picked up by the next run. Upserts keep this idempotent.
+- Quality-check failures and missing API keys are not retried: retrying cannot fix them.
+- The 5-year range only shows on days where all 5 reference years have data; 29 Feb is
+  interpolated.
+- The chart was checked on synthetic data in the sandbox, which cannot reach GIE.
+
+**Where the agent was wrong**
+- Its first Dagster module used `from __future__ import annotations`, which turns the `context`
+  type hint into a string that Dagster rejects; `dagster definitions validate` caught it.
+
+**Rewritten by hand**
+- (fill in)

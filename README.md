@@ -75,6 +75,40 @@ Every row carries `source` and `source_url` for citations. HDD use the Eurostat 
 (18 - T when the daily mean T is at or below 15 C), population-weighted over each country's big
 cities.
 
+## Daily schedule (Dagster)
+
+A Dagster job, `daily_ingest`, runs every day at 20:00 Brussels time (19:00 UK), after GIE's
+evening publication. It re-fetches a short trailing window of every source (10 days for storage,
+LNG and flows, 14 for weather and prices, so revisions and missed days are picked up), then runs
+the `gasdesk quality` audit over both stores.
+
+```bash
+mkdir -p data/dagster
+export DAGSTER_HOME="$(pwd -W)/data/dagster"   # Git Bash on Windows; use $(pwd) on macOS/Linux
+uv run dagster dev -m gasdesk.pipeline.definitions
+```
+
+Open http://localhost:3000. The schedule is on by default but only fires while `dagster dev` is
+running. Click **Materialize all** to run it now.
+
+- Retries: each ingest retries up to 3 times with exponential backoff (about 1, 2 and 4 minutes)
+  on network or server errors. A failed quality check or a missing API key fails at once.
+  Price series whose keys are not set are skipped with a note.
+- Run log: every run, its logs, and each step's rows written and date window are kept in
+  `DAGSTER_HOME` (Runs tab, and the asset pages). The audit attaches its full report and fails
+  the run on any error-severity issue.
+
+## Storage chart (Streamlit)
+
+```bash
+uv run streamlit run src/gasdesk/dashboard/app.py
+```
+
+Opens http://localhost:8501: storage fill for the EU or one country against the minimum, maximum
+and average of the previous 5 years on the same calendar day, with last year for comparison. The
+headline shows the latest fill, the gap to the 5-year average in percentage points, and the GIE
+source of the figure.
+
 ## Layout
 
 ```
@@ -85,6 +119,8 @@ src/gasdesk/
   agent/       Gemini agent loop, morning-note generator
   evals/       golden questions and scorers
   models/      storage-injection model and backtests
+  pipeline/    Dagster assets, daily job and schedule
+  dashboard/   Streamlit pages (storage vs the 5-year range)
   config.py    settings from GASDESK_* env vars
 tests/
 docker/postgres/init/   SQL run when the database volume is first created
