@@ -1,4 +1,4 @@
-"""Command line: `gasdesk db init` and `gasdesk ingest {storage,lng,weather,prices}`."""
+"""Command line: `gasdesk db init` and `gasdesk ingest {storage,lng,weather,flows,prices}`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from gasdesk.config import Settings
-from gasdesk.ingest import gie, openmeteo, prices
+from gasdesk.ingest import entsog, gie, openmeteo, prices
 from gasdesk.ingest.common import utc_now
 from gasdesk.ingest.quality import QualityError, QualityIssue, errors
 from gasdesk.store import postgres
@@ -29,6 +29,7 @@ DEFAULT_COUNTRIES = {
     "storage": ["EU", "DE", "NL", "FR", "IT", "AT", "GB"],
     "lng": ["EU", "DE", "NL", "FR", "IT", "BE", "ES", "GB"],
     "weather": sorted(openmeteo.COUNTRY_CITIES),
+    "flows": ["DE", "NL", "FR", "IT", "AT", "BE"],
 }
 HTTP_TIMEOUT_SECONDS = 60.0
 
@@ -72,6 +73,28 @@ def ingest_gie(
         _gate(issues, f"{dataset} {country}")
         total += write(rows)
         log.info("%s %s: wrote %d rows", dataset, country, len(rows))
+    return total
+
+
+def ingest_flows(
+    countries: Sequence[str],
+    start: date,
+    end: date,
+    *,
+    client: httpx.Client,
+    write: Writer,
+    today: date | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Fetch, check and store ENTSOG daily physical flows. Returns rows written."""
+    today = today or utc_now().date()
+    total = 0
+    for country in countries:
+        raw = entsog.fetch(country, start, end, client=client, sleep=sleep)
+        rows, units = entsog.parse(raw, country, start, end)
+        _gate(entsog.check(rows, units, start, end, today), f"flows {country}")
+        total += write(rows)
+        log.info("flows %s: wrote %d rows", country, len(rows))
     return total
 
 
@@ -232,8 +255,10 @@ def build_parser() -> argparse.ArgumentParser:
     db = sub.add_parser("db", help="database admin")
     db.add_argument("action", choices=["init"], help="create tables (idempotent)")
 
-    ingest = sub.add_parser("ingest", help="fetch a source and store it in Postgres")
-    ingest.add_argument("source", choices=["storage", "lng", "weather", "prices"])
+    ingest = sub.add_parser(
+        "ingest", help="fetch, check and store a source (prices: ArcticDB, others: Postgres)"
+    )
+    ingest.add_argument("source", choices=["storage", "lng", "weather", "flows", "prices"])
     ingest.add_argument("--start", type=date.fromisoformat, help="first day, YYYY-MM-DD")
     ingest.add_argument(
         "--end", type=date.fromisoformat, help="last day, YYYY-MM-DD (default: today)"
@@ -292,7 +317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             def write(rows: Sequence[BaseModel]) -> int:
                 return len(rows) if conn is None else postgres.upsert(conn, rows)
 
-            if args.source == "weather":
+            if args.source == "flows":
+                n = ingest_flows(countries, args.start, end, client=client, write=write)
+            elif args.source == "weather":
                 weather_start = args.start if args.kind == "observed" else None
                 weather_end = end if args.kind == "observed" else None
                 n = ingest_weather(

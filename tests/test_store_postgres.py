@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 from gasdesk.config import Settings
-from gasdesk.ingest import gie, openmeteo
+from gasdesk.ingest import entsog, gie, openmeteo
 from gasdesk.store import postgres
 from tests.conftest import load_fixture
 
@@ -92,3 +92,15 @@ def test_upsert_lng_and_weather(conn: psycopg.Connection[tuple[object, ...]]) ->
 
 def test_upsert_nothing(conn: psycopg.Connection[tuple[object, ...]]) -> None:
     assert postgres.upsert(conn, []) == 0
+
+
+def test_upsert_flows(conn: psycopg.Connection[tuple[object, ...]]) -> None:
+    rows, _ = entsog.parse(load_fixture("entsog_de.json")["aggregatedData"], "DE", START, END)
+    assert postgres.upsert(conn, rows) == 15
+    assert postgres.upsert(conn, rows) == 15  # idempotent
+    net = conn.execute(
+        "SELECT sum(CASE direction WHEN 'entry' THEN physical_flow_twh ELSE -physical_flow_twh END)"
+        " FROM flows_daily WHERE gas_day = '2026-12-14' AND adjacent_kind = 'transmission'"
+    ).fetchone()
+    assert net == (pytest.approx(0.948 - 0.402),)
+    assert conn.execute("SELECT count(*) FROM flows_daily").fetchone() == (15,)

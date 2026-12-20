@@ -19,3 +19,6 @@ Prices and flows (added Mon 22 Dec; also hand-written, the sandbox could not rea
   numbers or strings)
 - `fred_dexuseu.json`, `fred_exuseu.json`, `fred_pngaseuusdm.json`: FRED `series/observations`
   (`.` marks a missing value)
+- `entsog_de.json`: ENTSOG `aggregatedData` for Germany, physical flow, 3 gas days, in kWh/d. The
+  field names follow the API manual and the open-source entsog-py client; the adjacent-system keys
+  and values are made up. Replace with a real recording after the first live run.
