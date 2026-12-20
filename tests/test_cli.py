@@ -1,3 +1,5 @@
+import io
+import sys
 from collections.abc import Sequence
 from datetime import date
 
@@ -88,3 +90,14 @@ def test_storage_without_key_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_start_after_end_exits_2() -> None:
     assert cli.main(["ingest", "lng", "--start", "2026-12-10", "--end", "2026-12-01"]) == 2
+
+
+def test_output_is_utf8_on_a_cp1252_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252")  # the Windows default
+    monkeypatch.setattr(sys, "stdout", console)
+    cli.use_utf8_output()
+    text = "Storage 82% \u2014 5-yr range 70\u201390%, HDD 14\u00b0C"
+    print(text)
+    console.flush()
+    assert raw.getvalue().decode("utf-8") == text + "\n"
