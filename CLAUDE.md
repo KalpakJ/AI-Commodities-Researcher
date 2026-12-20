@@ -3,8 +3,8 @@
 AI research agent for European natural gas. Answers analyst questions from public fundamentals, citing every number.
 
 ## Layout
-Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `docker compose up -d`. ArcticDB needs no server: it is a local LMDB folder (`GASDESK_ARCTIC_URI`, default `lmdb://data/arcticdb`).
-- `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices), Pydantic models, quality checks
+Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `docker compose up -d`. ArcticDB needs no server: it is a local LMDB folder (`GASDESK_ARCTIC_URI`, default `lmdb://data/arcticdb?map_size=2GB`; keep `map_size` small, Windows allocates it on disk).
+- `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices), Pydantic models, per-batch quality checks (`quality.py`); `audit.py` checks across sources (`gasdesk quality`)
 - `store/`: two stores. Postgres (`postgres.py`, `schema.sql`) holds daily fundamentals: storage, LNG, weather, pipeline flows. ArcticDB (`arctic.py`) holds prices and the analysis layer. pgvector (in Postgres) will hold report text.
 - `mcp_server/`: typed tools; every tool returns `{data, source}`
 - `agent/`: Gemini agent loop (Google Gemini API, free tier), morning-note generator

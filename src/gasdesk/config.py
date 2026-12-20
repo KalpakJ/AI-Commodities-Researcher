@@ -16,7 +16,7 @@ class Settings(BaseSettings):
         description="Postgres (with pgvector) connection string.",
     )
     arctic_uri: str = Field(
-        default="lmdb://data/arcticdb",
+        default="lmdb://data/arcticdb?map_size=2GB",
         description="ArcticDB URI for time series. LMDB is a local folder, no server needed.",
     )
     gie_api_key: SecretStr | None = Field(default=None, description="GIE AGSI+/ALSI API key.")
