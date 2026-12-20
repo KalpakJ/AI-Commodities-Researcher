@@ -3,9 +3,9 @@
 AI research agent for European natural gas. Answers analyst questions from public fundamentals, citing every number.
 
 ## Layout
-Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `docker compose up -d`.
+Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `docker compose up -d`. ArcticDB needs no server: it is a local LMDB folder (`GASDESK_ARCTIC_URI`, default `lmdb://data/arcticdb`).
 - `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices), Pydantic models, quality checks
-- `store/`: ArcticDB time series, pgvector for report text
+- `store/`: two stores. Postgres (`postgres.py`, `schema.sql`) holds daily fundamentals: storage, LNG, weather, pipeline flows. ArcticDB (`arctic.py`) holds prices and the analysis layer. pgvector (in Postgres) will hold report text.
 - `mcp_server/`: typed tools; every tool returns `{data, source}`
 - `agent/`: Gemini agent loop (Google Gemini API, free tier), morning-note generator
 - `evals/`: golden questions + scorers (numeric accuracy, citation correctness, refusal on missing data)
@@ -14,6 +14,7 @@ Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `
 ## Rules
 - Every figure in an agent answer must trace to a tool result with a source. No source, no number.
 - Store all timestamps in UTC; gas day is 06:00 to 06:00 CET. Store energy in TWh and prices in EUR/MWh, and name units in column names.
+- ArcticDB frames: a sorted, unique, UTC `DatetimeIndex` named `date_utc` (daily data at 00:00 UTC), a unit suffix on every numeric column, and `source` + `source_url` columns. `store.arctic.validate` enforces this.
 - Run `uv run ruff check && uv run mypy . && uv run pytest` before every commit.
 - New data source = ingestion module + quality checks + tests + MCP tool + at least 3 eval questions.
 
