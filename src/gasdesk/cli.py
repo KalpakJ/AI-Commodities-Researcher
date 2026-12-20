@@ -1,6 +1,7 @@
-"""Command line: `gasdesk ask "question"` (the cited research agent), `gasdesk db init`,
-`gasdesk ingest {storage,lng,weather,flows,prices}`, `gasdesk quality` (cross-source audit of
-what is stored) and `gasdesk mcp {serve,tools,call}` (the agent's MCP data tools)."""
+"""Command line: `gasdesk ask "question"` (the cited research agent), `gasdesk why` (why did
+prices move), `gasdesk db init`, `gasdesk ingest {storage,lng,weather,flows,prices,reports}`,
+`gasdesk quality` (cross-source audit of what is stored) and `gasdesk mcp {serve,tools,call}`
+(the agent's MCP data tools)."""
 
 from __future__ import annotations
 
@@ -17,18 +18,21 @@ import anyio
 import httpx
 import pandas as pd
 import psycopg
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
+from pypdf.errors import PdfReadError
 
-from gasdesk.agent import toolbox
+from gasdesk.agent import toolbox, workflows
 from gasdesk.agent.gemini import GeminiError, GeminiModel
 from gasdesk.agent.loop import Model
 from gasdesk.config import Settings
-from gasdesk.ingest import audit, entsog, gie, openmeteo, prices
+from gasdesk.ingest import audit, entsog, gie, openmeteo, prices, reports
 from gasdesk.ingest.common import utc_now
 from gasdesk.ingest.quality import QualityError, QualityIssue, errors
 from gasdesk.mcp_server import server as mcp_server
 from gasdesk.store import postgres
+from gasdesk.store import reports as report_store
 from gasdesk.store.arctic import TimeSeriesStore
+from gasdesk.store.embeddings import Embedder, make_embedder
 
 log = logging.getLogger("gasdesk")
 
@@ -254,6 +258,105 @@ def ingest_prices(
     return total
 
 
+StoredVersion = Callable[[str], tuple[str, str] | None]  # url -> (sha256, model) or None
+DocumentWriter = Callable[[reports.ReportDocument, Sequence[reports.ReportChunk]], int]
+
+
+def ingest_report(
+    source: reports.ReportSource,
+    *,
+    client: httpx.Client,
+    embedder: Embedder,
+    stored: StoredVersion,
+    write: DocumentWriter,
+    today: date | None = None,
+    force: bool = False,
+) -> int | None:
+    """Fetch, extract, chunk, embed, check and store one report. Returns passages written, or
+    None if the stored copy already has the same text and embedding model."""
+    today = today or utc_now().date()
+    url = str(source.url)
+    content, content_type = reports.fetch(url, client)
+    extracted = reports.extract(content, content_type)
+    for note in extracted.notes:
+        log.warning("%s: %s", url, note)
+    title, published = reports.resolve_metadata(source, extracted)
+    if published is None:
+        raise QualityError(
+            [
+                QualityIssue(
+                    "published_on",
+                    "error",
+                    f"{url}: no publication date in the page, PDF or URL; add published_on to "
+                    "report_sources.json (or pass --published)",
+                )
+            ]
+        )
+    text = extracted.text
+    digest = reports.sha256(text)
+    if not force and stored(url) == (digest, embedder.name):
+        log.info("%s: unchanged, skipped", url)
+        return None
+    pieces = reports.chunk_pages(extracted.pages, content_type)
+    vectors = embedder.embed_passages([p for _, p in pieces]) if pieces else []
+    document = reports.ReportDocument(
+        source_url=url,
+        source=source.publisher,
+        title=title,
+        published_on=published,
+        content_type=content_type,
+        content_sha256=digest,
+        text_chars=len(text),
+        pages=len(extracted.pages),
+        embedding_model=embedder.name,
+        ingested_at_utc=utc_now(),
+    )
+    chunks = [
+        reports.ReportChunk(source_url=url, chunk_no=n, page=page, text=passage, embedding=vector)
+        for n, ((page, passage), vector) in enumerate(zip(pieces, vectors, strict=True))
+    ]
+    _gate(reports.check(document, chunks, today), f"report {url}")
+    written = write(document, chunks)
+    log.info("%s (%s, %s): %d passages", title, source.publisher, published, written)
+    return written
+
+
+def ingest_reports(
+    sources: Sequence[reports.ReportSource],
+    *,
+    client: httpx.Client,
+    embedder: Embedder,
+    stored: StoredVersion,
+    write: DocumentWriter,
+    today: date | None = None,
+    force: bool = False,
+) -> tuple[int, int, list[str]]:
+    """Ingest each report; one failure does not stop the rest. Returns (passages written,
+    documents skipped as unchanged, failure messages)."""
+    written, skipped, failed = 0, 0, []
+    for source in sources:
+        try:
+            n = ingest_report(
+                source,
+                client=client,
+                embedder=embedder,
+                stored=stored,
+                write=write,
+                today=today,
+                force=force,
+            )
+        except (httpx.HTTPError, QualityError, PdfReadError, ValueError) as exc:
+            message = f"{source.url}: {type(exc).__name__}: {exc}"
+            log.error("%s", message)
+            failed.append(message)
+            continue
+        if n is None:
+            skipped += 1
+        else:
+            written += n
+    return written, skipped, failed
+
+
 def _json_object(value: str) -> dict[str, Any]:
     try:
         parsed = json.loads(value)
@@ -276,6 +379,18 @@ def build_parser() -> argparse.ArgumentParser:
     ask = sub.add_parser("ask", help="ask the research agent a question (needs a Gemini key)")
     ask.add_argument("question", help='e.g. "How full is EU gas storage against the 5-year range?"')
     ask.add_argument(
+        "--show-work", action="store_true", help="print the plan and each tool call as it runs"
+    )
+
+    why = sub.add_parser(
+        "why", help="why did prices move: the move, the fundamentals and the news, cited"
+    )
+    why.add_argument("--series", choices=list(workflows.SERIES_LABELS), default="ttf")
+    why.add_argument(
+        "--start", type=date.fromisoformat, help="first day, YYYY-MM-DD (default: 7 days ago)"
+    )
+    why.add_argument("--end", type=date.fromisoformat, help="last day, YYYY-MM-DD (default: today)")
+    why.add_argument(
         "--show-work", action="store_true", help="print the plan and each tool call as it runs"
     )
 
@@ -307,7 +422,9 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser(
         "ingest", help="fetch, check and store a source (prices: ArcticDB, others: Postgres)"
     )
-    ingest.add_argument("source", choices=["storage", "lng", "weather", "flows", "prices"])
+    ingest.add_argument(
+        "source", choices=["storage", "lng", "weather", "flows", "prices", "reports"]
+    )
     ingest.add_argument("--start", type=date.fromisoformat, help="first day, YYYY-MM-DD")
     ingest.add_argument(
         "--end", type=date.fromisoformat, help="last day, YYYY-MM-DD (default: today)"
@@ -323,6 +440,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--series",
         type=_price_series,
         help=f"prices only: comma-separated, any of {','.join(prices.ALL_SERIES)} (default: all)",
+    )
+    ingest.add_argument(
+        "--url",
+        help="reports only: load this HTML page or PDF instead of the catalogue "
+        "(report_sources.json); needs --publisher",
+    )
+    ingest.add_argument("--publisher", help="reports only: with --url, e.g. ACER, GIE, ENTSOG")
+    ingest.add_argument("--title", help="reports only: with --url, if the page has no title")
+    ingest.add_argument(
+        "--published",
+        type=date.fromisoformat,
+        help="reports only: with --url, publication date YYYY-MM-DD if the page has none",
+    )
+    ingest.add_argument(
+        "--force", action="store_true", help="reports only: re-embed even if the text is unchanged"
     )
     ingest.add_argument(
         "--dry-run", action="store_true", help="fetch and run quality checks, but do not write"
@@ -363,8 +495,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ask":
         return _main_ask(args, settings)
 
+    if args.command == "why":
+        return _main_why(args, settings)
+
     if args.command == "mcp":
         return _main_mcp(args, settings)
+
+    if args.source == "reports":
+        return _main_reports(args, settings)
 
     end: date = args.end or utc_now().date()
     countries: list[str] = args.countries or DEFAULT_COUNTRIES.get(args.source, [])
@@ -442,15 +580,30 @@ def gemini_model(settings: Settings) -> Model:
 
 
 def _main_ask(args: argparse.Namespace, settings: Settings) -> int:
+    return _run_agent(args.question, args.show_work, settings)
+
+
+def _main_why(args: argparse.Namespace, settings: Settings) -> int:
+    end: date = args.end or utc_now().date()
+    start: date = args.start or end - timedelta(days=7)
+    if start >= end:
+        log.error("--start must be before --end")
+        return 2
+    question = workflows.price_move_question(args.series, start, end)
+    print(f"Q: {question}\n")
+    return _run_agent(question, args.show_work, settings)
+
+
+def _run_agent(question: str, show_work: bool, settings: Settings) -> int:
     try:
         model = gemini_model(settings)
     except ValueError as exc:
         log.error("%s", exc)
         return 2
     backends = mcp_server.Backends.from_settings(settings)
-    on_step = (lambda step: print(f"  .. {step}", file=sys.stderr)) if args.show_work else None
+    on_step = (lambda step: print(f"  .. {step}", file=sys.stderr)) if show_work else None
     try:
-        answer = anyio.run(toolbox.ask, args.question, model, backends, on_step)
+        answer = anyio.run(toolbox.ask, question, model, backends, on_step)
     except GeminiError as exc:
         log.error("%s", exc)
         return 1
@@ -460,6 +613,62 @@ def _main_ask(args: argparse.Namespace, settings: Settings) -> int:
             log.warning("citation check: %s", issue)
         return 1
     return 0
+
+
+def _main_reports(args: argparse.Namespace, settings: Settings) -> int:
+    if args.url:
+        if not args.publisher:
+            log.error("--url needs --publisher, e.g. --publisher ACER")
+            return 2
+        try:
+            sources = [
+                reports.ReportSource(
+                    url=args.url,
+                    publisher=args.publisher,
+                    title=args.title,
+                    published_on=args.published,
+                )
+            ]
+        except ValidationError as exc:
+            log.error("bad --url: %s", exc.errors()[0]["msg"])
+            return 2
+    else:
+        sources = reports.load_catalogue()
+    embedder = make_embedder(settings.embedding_model, settings.embedding_cache)
+    conn = None if args.dry_run else postgres.connect(settings.database_url)
+    try:
+
+        def stored(url: str) -> tuple[str, str] | None:
+            return None if conn is None else report_store.stored_version(conn, url)
+
+        def write(document: reports.ReportDocument, chunks: Sequence[reports.ReportChunk]) -> int:
+            return (
+                len(chunks)
+                if conn is None
+                else report_store.replace_document(conn, document, chunks)
+            )
+
+        with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=True) as client:
+            written, skipped, failed = ingest_reports(
+                sources,
+                client=client,
+                embedder=embedder,
+                stored=stored,
+                write=write,
+                force=args.force,
+            )
+    finally:
+        if conn is not None:
+            conn.close()
+    log.info(
+        "reports: %d passages %s, %d unchanged, %d failed (of %d documents)",
+        written,
+        "checked" if args.dry_run else "written",
+        skipped,
+        len(failed),
+        len(sources),
+    )
+    return 1 if failed else 0
 
 
 def _main_mcp(args: argparse.Namespace, settings: Settings) -> int:

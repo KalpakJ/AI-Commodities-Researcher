@@ -4,10 +4,10 @@ AI research agent for European natural gas. Answers analyst questions from publi
 
 ## Layout
 Packages live under `src/gasdesk/`; tests under `tests/`. Postgres + pgvector: `docker compose up -d`. ArcticDB needs no server: it is a local LMDB folder (`GASDESK_ARCTIC_URI`, default `lmdb://data/arcticdb?map_size=2GB`; keep `map_size` small, Windows allocates it on disk).
-- `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices), Pydantic models, per-batch quality checks (`quality.py`); `audit.py` checks across sources (`gasdesk quality`)
-- `store/`: two stores. Postgres (`postgres.py`, `schema.sql`) holds daily fundamentals: storage, LNG, weather, pipeline flows. ArcticDB (`arctic.py`) holds prices and the analysis layer. pgvector (in Postgres) will hold report text.
+- `ingest/`: one module per source (gie, entsog, entsoe, openmeteo, prices, reports), Pydantic models, per-batch quality checks (`quality.py`); `audit.py` checks across sources (`gasdesk quality`)
+- `store/`: two stores. Postgres (`postgres.py`, `schema.sql`) holds daily fundamentals: storage, LNG, weather, pipeline flows. ArcticDB (`arctic.py`) holds prices and the analysis layer. pgvector (in Postgres, `reports.py`) holds report passages, embedded locally (`embeddings.py`, fastembed; tests use `HashEmbedder`, never a network model).
 - `mcp_server/`: typed tools; every tool returns `{data, source}`
-- `agent/`: Gemini agent loop (Google Gemini API, free tier), morning-note generator
+- `agent/`: Gemini agent loop (Google Gemini API, free tier), canned workflows (`workflows.py`: why did prices move), morning-note generator
 - `evals/`: golden questions + scorers (numeric accuracy, citation correctness, refusal on missing data)
 - `models/`: storage-injection model (HDD + LNG sendout), backtests
 - `pipeline/`: Dagster assets (one per source + quality audit), daily job and schedule (`tasks.py` holds the Dagster-free logic)

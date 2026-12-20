@@ -29,7 +29,9 @@ from pydantic import BaseModel, Field
 
 from gasdesk.dashboard import storage as storage_maths
 from gasdesk.ingest import entsog, gie, openmeteo, prices
+from gasdesk.store import reports as reports_store
 from gasdesk.store.arctic import TimeSeriesStore
+from gasdesk.store.embeddings import Embedder
 
 Conn = psycopg.Connection[tuple[object, ...]]
 
@@ -456,3 +458,84 @@ def get_prices(
             name, url_for = _FX_CITATIONS[series]
             source += cite(converted, [name] * len(converted), url_for)
     return ToolResult(data=data, source=source)
+
+
+# ---------------------------------------------------------------------------------------------
+# Report search (pgvector): GIE, ACER, ENTSOG and ENTSO-E reports and news
+# ---------------------------------------------------------------------------------------------
+
+MAX_PASSAGES: Final = 10
+EARLIEST_REPORT: Final = date(2000, 1, 1)
+
+
+class Passage(BaseModel):
+    publisher: str = Field(description="GIE, ACER, ENTSOG, ENTSO-E, ...")
+    title: str
+    published_on: date
+    page: int | None = Field(description="PDF page the passage is on; null for web pages.")
+    text: str = Field(description="The passage, as published. Quote its figures with its source.")
+    url: str
+
+
+def search_reports(
+    conn: Conn,
+    embedder: Embedder,
+    query: str,
+    published_from: date | None,
+    published_to: date | None,
+    publisher: str | None,
+    limit: int,
+    *,
+    today: date,
+) -> ToolResult[Passage]:
+    """The report passages that best match the query (meaning and keywords), newest first among
+    equal matches. One citation per document: publisher and title, publication date, URL."""
+    query = query.strip()
+    if not query:
+        raise ValueError("query is empty; say what to look for, e.g. 'LNG outage Norway'")
+    start = published_from or EARLIEST_REPORT
+    end = published_to or today
+    if start > end:
+        raise ValueError(f"published_from {start} is after published_to {end}")
+    hits = reports_store.search(
+        conn,
+        query,
+        embedder.embed_query(query),
+        model=embedder.name,
+        start=start,
+        end=end,
+        publisher=publisher or None,
+        limit=max(1, min(limit, MAX_PASSAGES)),
+    )
+    if not hits:
+        count, first, last = reports_store.stored_range(conn, embedder.name)
+        stored = (
+            f"{count} report(s) stored, published {first} to {last}"
+            if count
+            else "no reports are stored; run `gasdesk ingest reports`"
+        )
+        who = f" from {publisher}" if publisher else ""
+        raise NoData(f"no report passages{who} published between {start} and {end}; {stored}")
+    data = [
+        Passage(
+            publisher=h.publisher,
+            title=h.title,
+            published_on=h.published_on,
+            page=h.page,
+            text=h.text,
+            url=h.source_url,
+        )
+        for h in hits
+    ]
+    seen: dict[str, Citation] = {}
+    for h in hits:
+        seen.setdefault(
+            h.source_url,
+            Citation(
+                dataset=f"{h.publisher}: {h.title}",
+                first_date=h.published_on,
+                last_date=h.published_on,
+                url=h.source_url,
+            ),
+        )
+    return ToolResult(data=data, source=list(seen.values()))

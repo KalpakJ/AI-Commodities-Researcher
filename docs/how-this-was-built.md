@@ -161,3 +161,39 @@ agent was wrong.
 
 **Rewritten by hand**
 - (fill in)
+
+## Day 7 (Mon 29 Dec 2026, done early on 20 Dec): RAG over reports and "why did prices move"
+
+**Delegated to Claude Code**
+- `ingest/reports.py`: fetch HTML pages and PDFs, extract the main text (stdlib HTML parser that
+  drops navigation and footers; `pypdf` page by page), read the title and publication date from
+  the catalogue, page metadata, PDF metadata or the URL, and chunk into ~1,200-character
+  passages on paragraph and sentence boundaries. Quality checks block cookie walls and
+  JavaScript shells (too little text), future dates and bad embeddings.
+- `store/embeddings.py`: local embeddings with `fastembed` (bge-small, ONNX on the CPU), and a
+  hashing stand-in for tests. `store/reports.py`: pgvector HNSW and Postgres full-text indexes,
+  merged with reciprocal rank fusion.
+- `search_reports` MCP tool, one citation per document; the citation check grounds figures
+  quoted from a passage in that passage's report only.
+- `gasdesk why`: a fixed "why did prices move" method (move, fundamentals, news), and five
+  report eval questions (four must cite a named report, one must be refused).
+
+**Decisions**
+- Local embeddings, not the Gemini embedding API: the free tier is about 20 requests a day,
+  and ingest plus every search would eat into it. Unchanged reports are not re-embedded.
+- Hybrid search rather than vectors alone: a small embedding model blurs names such as
+  "Troll" or "Gate terminal", and full-text search catches them.
+- A curated catalogue instead of RSS: GIE, ACER and ENTSO-E have no working news feeds.
+  A report with no date the code can find is refused, because an undated passage cannot be
+  cited.
+- Reports explain and data measures: the prompt tells the agent to take levels and moves
+  from the data tools and causes from reports, attributed to the publisher and date.
+
+**Where the agent was wrong**
+- Its first end-to-end test answer wrote "between 15 and 17 Dec", and the citation check
+  rightly read "15" as an uncited figure. Dates in answers need the month on both days.
+- An older audit test had its own copy of the test-schema fixture without `public` on the
+  search path, so the `vector` type was not found; it now uses the shared fixture.
+
+**Rewritten by hand**
+- (fill in)

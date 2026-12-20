@@ -75,3 +75,38 @@ CREATE TABLE IF NOT EXISTS flows_daily (
     PRIMARY KEY (country_code, gas_day, balancing_zone, operator_key, direction,
                  adjacent_system_key)
 );
+
+-- Report text for retrieval (RAG): GIE, ACER, ENTSOG and ENTSO-E reports and news.
+-- One row per document; its passages carry a 384-dim embedding (store/embeddings.py) and a
+-- full-text index, and search combines the two. `source` is the publisher.
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
+
+CREATE TABLE IF NOT EXISTS report_documents (
+    source_url      text        PRIMARY KEY,
+    source          text        NOT NULL,              -- publisher: GIE, ACER, ENTSOG, ENTSO-E
+    title           text        NOT NULL,
+    published_on    date        NOT NULL,
+    content_type    text        NOT NULL CHECK (content_type IN ('html', 'pdf')),
+    content_sha256  text        NOT NULL,              -- of the extracted text: skip re-embedding
+    text_chars      integer     NOT NULL,
+    pages           integer     NOT NULL,
+    embedding_model text        NOT NULL,
+    ingested_at_utc timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS report_chunks (
+    source_url  text    NOT NULL REFERENCES report_documents (source_url) ON DELETE CASCADE,
+    chunk_no    integer NOT NULL,
+    page        integer,                               -- 1-based PDF page; NULL for HTML
+    text        text    NOT NULL,
+    embedding   vector(384) NOT NULL,
+    text_search tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED,
+    PRIMARY KEY (source_url, chunk_no)
+);
+
+CREATE INDEX IF NOT EXISTS report_chunks_embedding_idx
+    ON report_chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX IF NOT EXISTS report_chunks_text_search_idx
+    ON report_chunks USING gin (text_search);
+CREATE INDEX IF NOT EXISTS report_documents_published_on_idx
+    ON report_documents (published_on);

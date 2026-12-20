@@ -40,6 +40,7 @@ uv run gasdesk ingest weather --start 2020-01-01         # DE, NL, FR, IT, GB: o
 uv run gasdesk ingest weather --kind forecast            # last 92 days + 16-day forecast
 uv run gasdesk ingest flows   --start 2020-01-01         # ENTSOG physical flows: DE, NL, FR, IT, AT, BE
 uv run gasdesk ingest prices  --start 2020-01-01         # TTF, Henry Hub, USD/EUR, IMF monthly -> ArcticDB
+uv run gasdesk ingest reports                            # GIE, ACER, ENTSOG, ENTSO-E reports -> pgvector
 
 uv run gasdesk quality                                   # audit everything stored (exit 1 on errors)
 ```
@@ -126,6 +127,7 @@ tool returns an error that says which dates are stored, so the agent can refuse 
 | `get_weather` | temperature and HDD, observed or forecast | Open-Meteo |
 | `get_flows` | pipeline entry, exit and net flow by what is across the border | ENTSOG |
 | `get_prices` | TTF front month, Henry Hub, IMF monthly EU price | Yahoo, EIA, FRED |
+| `search_reports` | report and news passages on a topic, by publication date and publisher | GIE, ACER, ENTSOG, ENTSO-E |
 
 Windows default to the last 30 days, and one call returns at most 400 days.
 
@@ -139,6 +141,27 @@ uv run gasdesk mcp serve                                             # stdio, fo
 `gasdesk mcp call` goes through a real MCP client, so it shows exactly what the agent will see.
 To browse the tools in a UI, run MCP Inspector (needs Node.js):
 `npx @modelcontextprotocol/inspector uv run gasdesk mcp serve`.
+
+## Reports and news (RAG)
+
+`gasdesk ingest reports` loads the reports listed in
+[`report_sources.json`](src/gasdesk/ingest/report_sources.json) (HTML pages and PDFs from GIE,
+ACER, ENTSOG and ENTSO-E), splits them into passages of about 1,200 characters (a PDF passage
+stays on one page), embeds each passage locally and stores it in Postgres with pgvector.
+Embedding runs on your CPU with `fastembed` (BAAI/bge-small-en-v1.5, 384 dimensions, about
+70 MB, downloaded once to `data/models`), so ingest and search use no Gemini quota. A report is
+re-embedded only when its text changes.
+
+`search_reports` ranks passages twice, by embedding similarity and by Postgres full-text match,
+and merges the two lists (reciprocal rank fusion), so it finds both paraphrases and exact names
+such as "Troll". Each passage is cited like data: publisher and title, publication date, URL. The
+citation check also accepts a figure quoted from a passage, but only with that report's source id.
+
+```bash
+uv run gasdesk ingest reports                       # the catalogue (re-runs skip unchanged reports)
+uv run gasdesk ingest reports --url https://... --publisher ACER --published 2026-12-01
+uv run gasdesk mcp call search_reports --args '{"query": "LNG imports to refill storage"}'
+```
 
 ## Ask the agent (Gemini)
 
@@ -157,8 +180,14 @@ set `GASDESK_GEMINI_MODEL` to any model your AI Studio tier allows, such as
 ```bash
 uv run gasdesk ask "How full is EU gas storage against the 5-year range?"
 uv run gasdesk ask "What did TTF do over the last two weeks?" --show-work   # plan + tool calls
+uv run gasdesk why --end 2026-12-18 --show-work   # why did TTF move in the week to 18 Dec?
 uv run streamlit run src/gasdesk/dashboard/chat.py                         # chat page
 ```
+
+`gasdesk why` (default: the last 7 days, `--series ttf`) runs a fixed method: measure the move
+from the last close before the window, check weather, storage against the 5-year range and LNG
+send-out against the week before, then search the reports published from two weeks before the
+window for stated causes, and say which drivers fit the move and which do not.
 
 Example output shape (numbers depend on what you have loaded):
 
