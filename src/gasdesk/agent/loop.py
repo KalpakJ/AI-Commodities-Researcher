@@ -38,12 +38,27 @@ REFUSAL: Final = (
 
 
 class PlanStep(BaseModel):
-    tool: str = Field(description="Tool to call, e.g. get_storage.")
-    purpose: str = Field(description="What this call is for, in a few words.")
+    tool: str = Field(description="Tool to call: one of the declared tool names.")
+    purpose: str = Field(description="What this call is for, with its dates, in a few words.")
 
 
 class Plan(BaseModel):
+    approach: str = Field(
+        default="",
+        description="How the answer will compare the figures: which windows and baselines, "
+        "e.g. latest close vs the previous Friday's, or this winter's total vs last winter's "
+        "over the same dates.",
+    )
     steps: list[PlanStep] = Field(description="Tool calls in order. Empty if no data is needed.")
+
+
+def plan_schema(tool_names: Sequence[str]) -> dict[str, Any]:
+    """The plan's JSON schema, with `tool` limited to the declared tools so the model cannot
+    plan a call to a tool that does not exist."""
+    schema = Plan.model_json_schema()
+    if tool_names:
+        schema["$defs"]["PlanStep"]["properties"]["tool"]["enum"] = list(tool_names)
+    return schema
 
 
 class Model(Protocol):
@@ -96,23 +111,57 @@ Today is {today:%A %d %B %Y} (UTC).
 
 Answer only from the tools' results. Rules:
 - Every number you write must come from a tool result and be followed, before the full stop, by
-  the id of the source it came from, e.g. "EU storage was 71.2% full on 18 Dec 2026 [S1]."
+  the ids of the sources it came from, e.g. "EU storage was 71.2% full on 18 Dec 2026 [S1]."
   Use the ids given in each result's `source` list; cite several like [S1, S2].
-- Quote numbers as the data gives them (rounding is fine). The only number you may work out is
-  the change in one field between two dates, cited to the same source.
+- Quote numbers as the data gives them (rounding is fine). The only numbers you may work out
+  are, for one field: its total or daily average over the rows of one result; its change or %
+  change from one row to the next, or from any earlier row to the latest; and the change or %
+  change between the totals, averages or latest values of two results (e.g. this winter and
+  last winter). Cite every source used.
 - If a tool says the data is not stored, say that the data is not available, with no estimate.
   Never use numbers from memory. If no tool covers the question, say so: for example there is
   no forward curve or seasonal spread data yet, only the TTF front month.
 - Units: energy in TWh, prices in EUR/MWh (Henry Hub also USD/MMBtu), temperatures in C. Storage,
   LNG and flow dates are gas days (06:00 to 06:00 CET).
+
+How to analyse:
+- Moves over a period ("this week", "on the month", "since"): measure from the last value
+  before the period to the latest one. For "this week", compare the latest close with the
+  previous week's last close (usually last Friday), not with this Monday, and fetch prices from
+  at least 10 days back so that close is included. Give both closes, their dates and the % move,
+  then the path within the week if it matters.
+- Comparing seasons or years ("vs last winter", "so far this year"): compare cumulative totals
+  over matching windows, with one call per season over the same calendar dates (gas-market
+  winter runs 1 Oct to 31 Mar, summer 1 Apr to 30 Sep). Give each total, the % difference and
+  the daily averages. Lead with the season-to-date total; if a shorter window such as this month
+  points the other way, say so. Never judge a trend from one or two single days.
+- Europe-wide questions: use country EU for storage and LNG. Weather has no EU total, so call
+  get_weather for each of DE, FR, IT, NL and GB, and say which countries you used; never present
+  one country's weather as Europe's. Flows are per country only.
+- Price drivers ("why did TTF move"): first measure the move as above, then check the
+  fundamentals over the same window, against the week before: Europe-wide weather (observed,
+  plus the forecast for the days ahead), EU storage and its gap to the 5-year mean, EU LNG
+  send-out. Say which of them fit the move and which do not. If none explain it, say the data
+  does not show the cause, rather than guessing.
 - Be brief: lead with the answer in one or two sentences, then the supporting figures. Explain
   gas-market terms in a few words when they matter. Plain text, no tables."""
 
 
-PLAN_PROMPT: Final = (
-    "Before answering, plan which tools to call, with dates in YYYY-MM-DD. "
-    "Reply with the plan only; you'll call the tools next."
-)
+def _first_line(text: str | None) -> str:
+    lines = (text or "").strip().splitlines()
+    return lines[0] if lines else ""
+
+
+def plan_prompt(tools: Sequence[types.FunctionDeclaration]) -> str:
+    listed = "\n".join(f"- {t.name}: {_first_line(t.description)}" for t in tools)
+    return (
+        "Before answering, plan which tools to call, with dates in YYYY-MM-DD, and say in "
+        "`approach` which windows and baselines you will compare (see How to analyse). "
+        f"Use only these tools:\n{listed}\n"
+        "Reply with the plan only; you'll call the tools next."
+    )
+
+
 GATHER_PROMPT: Final = "Now call the tools in your plan (adjust if results need it), then answer."
 FINAL_PROMPT: Final = "Stop calling tools and write the answer from the results you have."
 
@@ -159,8 +208,9 @@ class Agent:
         )
 
     async def ask(self, question: str) -> Answer:
-        contents: list[types.Content] = [_user(f"{question}\n\n{PLAN_PROMPT}")]
-        plan = await self._plan(contents)
+        declared = self.toolbox.declarations()
+        contents: list[types.Content] = [_user(f"{question}\n\n{plan_prompt(declared)}")]
+        plan = await self._plan(contents, [t.name for t in declared if t.name])
         contents.append(_user(GATHER_PROMPT))
 
         registry = Registry()
@@ -182,12 +232,12 @@ class Agent:
         sources = [registry.sources[i] for i in citations.cited_ids(draft)]
         return Answer(question, draft, plan, sources, calls)
 
-    async def _plan(self, contents: list[types.Content]) -> Plan:
+    async def _plan(self, contents: list[types.Content], tool_names: Sequence[str]) -> Plan:
         reply = await self.model.generate(
             contents,
             self._config(
                 response_mime_type="application/json",
-                response_json_schema=Plan.model_json_schema(),
+                response_json_schema=plan_schema(tool_names),
             ),
         )
         contents.append(reply)
@@ -195,8 +245,13 @@ class Agent:
             plan = Plan.model_validate_json(_text(reply))
         except ValueError:
             plan = Plan(steps=[])  # a malformed plan is not fatal; the model still gathers
+        unknown = [s.tool for s in plan.steps if s.tool not in tool_names]
+        if unknown:  # the schema should stop this; drop them so the plan shown is real
+            self.on_step(f"Plan named unknown tool(s) {', '.join(unknown)}; dropped")
+            plan.steps = [s for s in plan.steps if s.tool in tool_names]
         steps = "; ".join(f"{s.tool} ({s.purpose})" for s in plan.steps) or "no tool calls"
-        self.on_step(f"Plan: {steps}")
+        approach = f" | Approach: {plan.approach}" if plan.approach else ""
+        self.on_step(f"Plan: {steps}{approach}")
         return plan
 
     async def _gather_and_answer(
