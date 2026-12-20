@@ -111,6 +111,35 @@ and average of the previous 5 years on the same calendar day, with last year for
 headline shows the latest fill, the gap to the 5-year average in percentage points, and the GIE
 source of the figure.
 
+## Data tools (MCP server)
+
+The agent reads data only through typed tools on an MCP server. Each returns `{data, source}`:
+typed rows, plus one citation per dataset with its first and last date and a public URL that
+reproduces exactly those rows (no API key in it). If nothing is stored for the dates asked, the
+tool returns an error that says which dates are stored, so the agent can refuse instead of guess.
+
+| Tool | What | Source |
+| --- | --- | --- |
+| `get_storage` | gas in storage, fill %, injection, withdrawal | GIE AGSI+ |
+| `get_storage_vs_five_year` | fill on one gas day vs last year and the 5-year min, mean, max | GIE AGSI+ |
+| `get_lng` | LNG send-out and tank inventory | GIE ALSI |
+| `get_weather` | temperature and HDD, observed or forecast | Open-Meteo |
+| `get_flows` | pipeline entry, exit and net flow by what is across the border | ENTSOG |
+| `get_prices` | TTF front month, Henry Hub, IMF monthly EU price | Yahoo, EIA, FRED |
+
+Windows default to the last 30 days, and one call returns at most 400 days.
+
+```bash
+uv run gasdesk mcp tools                                             # list the tools
+uv run gasdesk mcp call get_storage_vs_five_year --args '{"country": "EU"}'
+uv run gasdesk mcp call get_prices --args '{"series": "ttf", "start": "2026-12-01"}'
+uv run gasdesk mcp serve                                             # stdio, for an MCP client
+```
+
+`gasdesk mcp call` goes through a real MCP client, so it shows exactly what the agent will see.
+To browse the tools in a UI, run MCP Inspector (needs Node.js):
+`npx @modelcontextprotocol/inspector uv run gasdesk mcp serve`.
+
 ## Layout
 
 ```
