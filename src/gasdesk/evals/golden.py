@@ -16,11 +16,13 @@ class Lookup(BaseModel):
     """The expected answer: `column` of `table` over the rows matching `where`.
 
     A `where` key ending in `_from` or `_to` is an inclusive bound on that column.
+    For `store="arctic"`, `table` is `library/symbol` and rows are matched on `date_utc`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    table: Literal["storage_daily", "lng_daily", "weather_daily"]
+    store: Literal["postgres", "arctic"] = "postgres"
+    table: str
     column: str
     where: dict[str, str]
     aggregate: Literal["value", "sum", "mean"] = "value"

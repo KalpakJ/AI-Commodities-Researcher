@@ -21,6 +21,7 @@ def test_gas_day_starts_0400_utc_in_summer() -> None:
         (12, 12.0),
         (1.5, 1.5),
         ("-", None),
+        (".", None),
         ("", None),
         (None, None),
         ("1,234.5", 1234.5),

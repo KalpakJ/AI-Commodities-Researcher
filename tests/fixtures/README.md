@@ -10,3 +10,15 @@ the build sandbox could not reach the GIE or Open-Meteo hosts. Values are realis
 
 To swap in real recordings, save the raw JSON of a real response over these files and update
 the expected values in the tests.
+
+Prices and flows (added Mon 22 Dec; also hand-written, the sandbox could not reach these hosts):
+
+- `yahoo_ttf.json`: Yahoo Finance v8 chart for `TTF=F`, daily bars (`timestamp` is the bar start in
+  epoch seconds; one `close` is null, as Yahoo sends for a missing bar)
+- `eia_henry_hub.json`: EIA API v2 `natural-gas/pri/fut/data`, series RNGWHHD (values arrive as
+  numbers or strings)
+- `fred_dexuseu.json`, `fred_exuseu.json`, `fred_pngaseuusdm.json`: FRED `series/observations`
+  (`.` marks a missing value)
+- `entsog_de.json`: ENTSOG `aggregatedData` for Germany, physical flow, 3 gas days, in kWh/d. The
+  field names follow the API manual and the open-source entsog-py client; the adjacent-system keys
+  and values are made up. Replace with a real recording after the first live run.

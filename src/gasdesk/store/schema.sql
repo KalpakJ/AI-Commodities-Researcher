@@ -54,3 +54,24 @@ CREATE TABLE IF NOT EXISTS weather_daily (
     ingested_at_utc    timestamptz NOT NULL,
     PRIMARY KEY (country_code, day, kind)
 );
+
+CREATE TABLE IF NOT EXISTS flows_daily (
+    country_code          text        NOT NULL,
+    gas_day               date        NOT NULL,
+    gas_day_start_utc     timestamptz NOT NULL,
+    balancing_zone        text        NOT NULL,              -- ENTSOG bzKey ('' if none)
+    operator_key          text        NOT NULL,              -- TSO ('' if none)
+    operator_label        text,
+    direction             text        NOT NULL CHECK (direction IN ('entry', 'exit')),
+    adjacent_system_key   text        NOT NULL,              -- e.g. TransmissionNO, LNG, Storage
+    adjacent_system_label text,
+    adjacent_kind         text        NOT NULL,              -- transmission, lng, storage, ...
+    physical_flow_twh     double precision,                  -- energy that flowed that gas day
+    flow_status           text,                              -- ENTSOG: Confirmed, Provisional
+    published_at_utc      timestamptz,
+    source                text        NOT NULL,
+    source_url            text        NOT NULL,
+    ingested_at_utc       timestamptz NOT NULL,
+    PRIMARY KEY (country_code, gas_day, balancing_zone, operator_key, direction,
+                 adjacent_system_key)
+);

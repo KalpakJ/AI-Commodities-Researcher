@@ -1,0 +1,82 @@
+{
+ "realtime_start": "2026-12-19",
+ "realtime_end": "2026-12-19",
+ "observation_start": "",
+ "observation_end": "",
+ "units": "lin",
+ "output_type": 1,
+ "file_type": "json",
+ "order_by": "observation_date",
+ "sort_order": "asc",
+ "count": 11,
+ "offset": 0,
+ "limit": 100000,
+ "observations": [
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-04",
+   "value": "1.1630"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-07",
+   "value": "1.1652"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-08",
+   "value": "1.1641"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-09",
+   "value": "1.1660"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-10",
+   "value": "1.1675"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-11",
+   "value": "1.1702"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-14",
+   "value": "1.1688"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-15",
+   "value": "1.1710"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-16",
+   "value": "."
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-17",
+   "value": "1.1695"
+  },
+  {
+   "realtime_start": "2026-12-19",
+   "realtime_end": "2026-12-19",
+   "date": "2026-12-18",
+   "value": "1.1720"
+  }
+ ]
+}

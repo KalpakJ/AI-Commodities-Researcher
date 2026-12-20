@@ -10,6 +10,7 @@ import psycopg
 from psycopg import sql
 from pydantic import BaseModel
 
+from gasdesk.ingest.entsog import FlowDay
 from gasdesk.ingest.gie import LngDay, StorageDay
 from gasdesk.ingest.openmeteo import WeatherDay
 
@@ -18,6 +19,17 @@ TABLES: Final[dict[type[BaseModel], tuple[str, tuple[str, ...]]]] = {
     StorageDay: ("storage_daily", ("country_code", "gas_day")),
     LngDay: ("lng_daily", ("country_code", "gas_day")),
     WeatherDay: ("weather_daily", ("country_code", "day", "kind")),
+    FlowDay: (
+        "flows_daily",
+        (
+            "country_code",
+            "gas_day",
+            "balancing_zone",
+            "operator_key",
+            "direction",
+            "adjacent_system_key",
+        ),
+    ),
 }
 
 

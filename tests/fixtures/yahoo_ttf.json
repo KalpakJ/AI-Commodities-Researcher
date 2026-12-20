@@ -1,0 +1,70 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "currency": "EUR",
+     "symbol": "TTF=F",
+     "exchangeName": "NYM",
+     "fullExchangeName": "NY Mercantile",
+     "instrumentType": "FUTURE",
+     "exchangeTimezoneName": "America/New_York",
+     "timezone": "EST",
+     "gmtoffset": -18000,
+     "regularMarketPrice": 28.7,
+     "dataGranularity": "1d",
+     "range": ""
+    },
+    "timestamp": [
+     1797224400,
+     1797310800,
+     1797397200,
+     1797483600,
+     1797570000
+    ],
+    "indicators": {
+     "quote": [
+      {
+       "open": [
+        28.1,
+        28.4,
+        28.95,
+        29.5,
+        29.1
+       ],
+       "high": [
+        28.6,
+        29.1,
+        29.8,
+        29.6,
+        29.2
+       ],
+       "low": [
+        27.9,
+        28.3,
+        28.85,
+        28.9,
+        28.5
+       ],
+       "close": [
+        28.415,
+        28.9,
+        29.6,
+        null,
+        28.7
+       ],
+       "volume": [
+        1200,
+        1350,
+        1500,
+        0,
+        900
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

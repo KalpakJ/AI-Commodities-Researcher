@@ -15,6 +15,10 @@ class Settings(BaseSettings):
         default="postgresql://gasdesk:gasdesk@localhost:5432/gasdesk",
         description="Postgres (with pgvector) connection string.",
     )
+    arctic_uri: str = Field(
+        default="lmdb://data/arcticdb?map_size=2GB",
+        description="ArcticDB URI for time series. LMDB is a local folder, no server needed.",
+    )
     gie_api_key: SecretStr | None = Field(default=None, description="GIE AGSI+/ALSI API key.")
     eia_api_key: SecretStr | None = Field(default=None, description="US EIA open data API key.")
     fred_api_key: SecretStr | None = Field(default=None, description="St. Louis Fed FRED API key.")
