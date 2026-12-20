@@ -386,3 +386,63 @@ def test_a_cookie_wall_is_refused() -> None:
 
 def test_cli_url_needs_a_publisher() -> None:
     assert cli.main(["ingest", "reports", "--url", PAGE_URL, "--dry-run"]) == 2
+
+
+ACER_STYLE_HTML = f"""<html><head><title>ACER</title></head><body><main>
+<div>23.4.2026</div><h1>Middle East impact on EU gas storage</h1>
+<div>Last updated on 15.12.2026</div><div>Share on:</div>
+<p>To access social media, you must accept cookies.</p><div>Image</div>
+<p>{PROSE}</p><p>{PROSE}</p><p>{PROSE}</p>
+<h2>Related News</h2>
+<div><a href="/n1">ACER opinion on the Slovenian tariff methodology</a></div>
+<div>13 November 2026</div><div><a href="/n1">Read More</a></div>
+</main></body></html>"""
+
+MENU_ONLY_HTML = (
+    "<html><body><div class='menu'><ul>"
+    + "".join(
+        f"<li><a href='/{i}'>Menu item number {i} about our governance and members</a></li>"
+        for i in range(30)
+    )
+    + "</ul></div></body></html>"
+)
+
+
+def test_news_page_widgets_and_related_news_are_dropped() -> None:
+    page = reports.extract_html(ACER_STYLE_HTML.encode())
+    assert page.published_on == date(2026, 4, 23)
+    assert page.text.split("\n\n")[:2] == ["23.4.2026", "Middle East impact on EU gas storage"]
+    for junk in ("Last updated", "Share on", "cookies", "Image", "Related", "Slovenian", "Read"):
+        assert junk not in page.text
+    assert page.text.count(PROSE) == 3
+
+
+def test_a_page_that_is_only_a_menu_has_no_text() -> None:
+    assert reports.extract_html(MENU_ONLY_HTML.encode()).text == ""
+
+
+def test_a_menu_only_page_is_refused_at_ingest() -> None:
+    url = "https://www.gie.test/2026/04/09/press/"
+    client = _client({url: httpx.Response(200, html=MENU_ONLY_HTML)})
+    with pytest.raises(QualityError, match="text_length"):
+        cli.ingest_report(
+            reports.ReportSource(url=url, publisher="GIE"),
+            client=client,
+            embedder=HashEmbedder(),
+            stored=lambda _: None,
+            write=lambda d, c: 0,
+            today=TODAY,
+        )
+
+
+def test_page_number_and_table_of_contents_lines_are_dropped() -> None:
+    raw = "\n".join(
+        [
+            "Page 32 of 56 supply, and 31% for LNG",
+            "Seasonal spreads \u2026\u2026\u2026\u2026 12",
+            "38 3.9 High demand events ............ 41",
+            "32",
+            "Body line one.",
+        ]
+    )
+    assert reports.drop_layout_lines(raw) == "supply, and 31% for LNG\nBody line one."

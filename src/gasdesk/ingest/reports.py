@@ -226,6 +226,7 @@ class _HtmlText(HTMLParser):
         self.title_parts: list[str] = []
         self.meta: dict[str, str] = {}
         self.time_values: list[str] = []
+        self.link_depth = 0
         self.all_parts: list[str] = []
         self.main_parts: list[str] = []
 
@@ -248,6 +249,8 @@ class _HtmlText(HTMLParser):
             self.main_depth += 1
         if tag == "title":
             self.in_title = True
+        if tag == "a":
+            self.link_depth += 1
         if tag in _BLOCK:
             self._add("\n\n")
 
@@ -258,6 +261,8 @@ class _HtmlText(HTMLParser):
             self.main_depth -= 1
         if tag == "title":
             self.in_title = False
+        if tag == "a" and self.link_depth:
+            self.link_depth -= 1
         if tag in _BLOCK:
             self._add("\n\n")
 
@@ -269,12 +274,17 @@ class _HtmlText(HTMLParser):
             self._add(data)
 
     def _add(self, text: str) -> None:
+        if self.link_depth and text.strip():
+            text = f"{_LINK_START}{text}{_LINK_END}"
         self.all_parts.append(text)
         if self.main_depth:
             self.main_parts.append(text)
 
 
 _BOILERPLATE: Final = (
+    "related news",
+    "related content",
+    "related publications",
     "for media enquiries",
     "media contact",
     "press contact",
@@ -297,12 +307,39 @@ def drop_boilerplate_tail(body: Sequence[str]) -> list[str]:
     return list(body)
 
 
+_LINK_START, _LINK_END = "\x01", "\x02"  # mark link text while parsing
+_LINK_TEXT = re.compile(f"{_LINK_START}[^{_LINK_END}]*{_LINK_END}")
+_JUNK_PARAGRAPH = re.compile(
+    r"(share on:?|share this( article| page)?|image|read more|"
+    r"to access social media, you must accept cookies\.?|last updated on .*)",
+    re.IGNORECASE,
+)
+
+
+def page_paragraphs(text: str) -> list[str]:
+    """Paragraphs of a parsed page without its menus and widgets: a paragraph made only of link
+    text (a menu item, 'Read More', a related-news title) or a known widget line ('Share on:',
+    the cookie notice, 'Last updated on ...') is dropped."""
+    out = []
+    for raw in re.split(r"\n\s*\n", text):
+        if not re.search(r"[A-Za-z0-9]{2,}", _LINK_TEXT.sub("", raw)):
+            continue
+        paragraph = _clean(raw.replace(_LINK_START, "").replace(_LINK_END, ""))
+        if paragraph and not _JUNK_PARAGRAPH.fullmatch(paragraph):
+            out.append(paragraph)
+    return out
+
+
 def extract_html(content: bytes) -> Extracted:
     parser = _HtmlText()
     parser.feed(content.decode("utf-8", errors="replace"))
     parser.close()
-    main = paragraphs("".join(parser.main_parts))
-    body = main if len(" ".join(main)) >= MIN_TEXT_CHARS else paragraphs("".join(parser.all_parts))
+    main = page_paragraphs("".join(parser.main_parts))
+    body = (
+        main
+        if len(" ".join(main)) >= MIN_TEXT_CHARS
+        else page_paragraphs("".join(parser.all_parts))
+    )
     body = drop_boilerplate_tail(body)
     title = parser.meta.get("og:title") or _clean(" ".join(parser.title_parts)) or None
     published = next(
@@ -330,7 +367,10 @@ def extract_pdf(content: bytes) -> Extracted:
         except Exception as exc:  # one bad page should not lose the report
             raw_pages.append("")
             notes.append(f"page {number}: text extraction failed ({exc})")
-    pages = [pdf_page_text(raw) for raw in drop_running_lines(raw_pages)]
+    raw_pages = [drop_layout_lines(raw) for raw in drop_running_lines(raw_pages)]
+    pages = [pdf_page_text(raw) for raw in raw_pages]
+    if pages:  # a press release PDF ends with its contacts and "About" text
+        pages[-1] = "\n\n".join(drop_boilerplate_tail(paragraphs(pages[-1])))
     meta = reader.metadata
     title = _clean(meta.title) if meta is not None and meta.title else None
     created = meta.creation_date if meta is not None else None
@@ -375,6 +415,22 @@ def drop_running_lines(raw_pages: Sequence[str], share: float = 0.5) -> list[str
         drop = {i for i, ln in _edges(raw) if _line_key(ln) in running}
         out.append("\n".join(ln for i, ln in enumerate(raw.splitlines()) if i not in drop))
     return out
+
+
+_PAGE_LINE = re.compile(r"\s*(page\s+)?\d+(\s*(of|/)\s*\d+)?\s*", re.IGNORECASE)
+_PAGE_PREFIX = re.compile(r"^\s*page\s+\d+\s*(of|/)\s*\d+\s*", re.IGNORECASE)
+_DOT_LEADER = re.compile(r"(\.\s?){4,}|\u2026{2,}|(\u2026\s?){3,}|_{4,}")
+
+
+def drop_layout_lines(raw: str) -> str:
+    """Remove page-number lines ('Page 32 of 56', '32') and table-of-contents lines (dot
+    leaders: 'Seasonal spreads ...... 12') anywhere on a PDF page."""
+    kept = []
+    for line in raw.splitlines():
+        if _PAGE_LINE.fullmatch(line) or _DOT_LEADER.search(line):
+            continue
+        kept.append(_PAGE_PREFIX.sub("", line))
+    return "\n".join(kept)
 
 
 def pdf_page_text(raw: str) -> str:
